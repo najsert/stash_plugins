@@ -1,0 +1,1 @@
+{ "name": "tagger-save-all-tests", "private": true, "dependencies": { "playwright-core": "1.49.1" } }

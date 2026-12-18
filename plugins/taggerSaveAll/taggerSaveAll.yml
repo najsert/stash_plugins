@@ -1,0 +1,9 @@
+name: Tagger Save All
+description: Adds a "Save all.." button to the scene Tagger.
+version: 0.1.0
+url: https://github.com/najsert/stash_plugins
+ui:
+  javascript:
+    - taggerSaveAll.js
+  css:
+    - taggerSaveAll.css
