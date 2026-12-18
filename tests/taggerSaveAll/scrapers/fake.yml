@@ -1,0 +1,10 @@
+name: Fake
+sceneByFragment:
+  action: script
+  script: [python3, fake.py, fragment]
+sceneByName:
+  action: script
+  script: [python3, fake.py, name]
+sceneByQueryFragment:
+  action: script
+  script: [python3, fake.py, query]
