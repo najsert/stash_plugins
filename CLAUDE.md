@@ -11,6 +11,23 @@ Plugins for [Stash](https://github.com/stashapp/stash), published as a plugin so
   plugin works as it does and which alternatives were rejected.
 - `build_site.sh`: builds the index and one zip per plugin.
 
+## Working with s_collector
+
+These plugins and the [s_collector](https://github.com/najsert/s_collector) server are developed together but stay
+separate, loosely coupled repos:
+
+- Each repo builds, tests, releases and runs without the other. No shared code, submodules, cross-repo imports or
+  file paths, and no reading the other's database or files.
+- They communicate only through the HTTP API that s_collector provides, documented in
+  [`docs/API.md` in s_collector](https://github.com/najsert/s_collector/blob/main/docs/API.md). Use only endpoints listed
+  there. If one is missing, add and document it in s_collector first, not here.
+- A plugin that uses the API takes the server address from a plugin setting, never a hardcoded one, and handles the
+  server being missing, unreachable or older without breaking Stash's page.
+- Say in the plugin's `README.md` which endpoints it uses and whether it needs the server.
+- A feature that needs both repos gets one PR in each: the API first, then the plugin that uses it.
+
+Work on a branch and open a PR; don't push to `main`.
+
 ## Build and publish
 
 ```
