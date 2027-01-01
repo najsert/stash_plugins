@@ -27,53 +27,120 @@
   cursor: none;
 }
 
-/* Four: the big one, with the others stacked beside it. */
-.videowall-4 {
-  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+/* ---- Where the small ones go: place 1 to 3, or only 1 when there are two videos. */
+.videowall-right,
+.videowall-left {
   grid-template-rows: repeat(3, minmax(0, 1fr));
 }
 
-.videowall-4 .videowall-place-0,
-.videowall-4 .videowall-overlay {
-  grid-column: 1;
+.videowall-right {
+  grid-template-columns: [big-start] minmax(0, 3fr) [big-end small-start] minmax(0, 1fr) [small-end];
+}
+
+.videowall-left {
+  grid-template-columns: [small-start] minmax(0, 1fr) [small-end big-start] minmax(0, 3fr) [big-end];
+}
+
+.videowall-place-0,
+.videowall-overlay {
+  grid-column: big;
   grid-row: 1 / -1;
 }
 
-.videowall-4 .videowall-place-1 {
-  grid-column: 2;
+.videowall-place-1,
+.videowall-place-2,
+.videowall-place-3 {
+  grid-column: small;
+}
+
+.videowall-place-1 {
   grid-row: 1;
 }
 
-.videowall-4 .videowall-place-2 {
-  grid-column: 2;
+.videowall-place-2 {
   grid-row: 2;
 }
 
-.videowall-4 .videowall-place-3 {
-  grid-column: 2;
+.videowall-place-3 {
   grid-row: 3;
 }
 
-/* Two: the small one is in a corner of the big one. */
-.videowall-2 {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+/* Alone beside the big one, it would be tall and narrow. */
+.videowall-2 .videowall-place-1 {
+  align-self: center;
+  aspect-ratio: 16 / 9;
+  grid-row: 1 / -1;
 }
 
-.videowall-2 .videowall-place-0,
-.videowall-2 .videowall-overlay {
-  grid-column: 1;
+/* Each is about 16:9, and they're together in the middle. */
+.videowall-below {
+  grid-template-columns: minmax(0, 1fr) repeat(var(--count), minmax(0, 42vh)) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 3fr) minmax(0, 1fr);
+}
+
+.videowall-2 {
+  --count: 1;
+}
+
+.videowall-4 {
+  --count: 3;
+}
+
+.videowall-below .videowall-place-0,
+.videowall-below .videowall-overlay {
+  grid-column: 1 / -1;
   grid-row: 1;
 }
 
-.videowall-2 .videowall-place-1 {
+.videowall-below .videowall-place-1,
+.videowall-below .videowall-place-2,
+.videowall-below .videowall-place-3 {
+  align-self: stretch;
+  aspect-ratio: auto;
+  grid-row: 2;
+}
+
+.videowall-below .videowall-place-1 {
+  grid-column: 2;
+}
+
+.videowall-below .videowall-place-2 {
+  grid-column: 3;
+}
+
+.videowall-below .videowall-place-3 {
+  grid-column: 4;
+}
+
+/* Inside: stacked in the top right corner of the big one, which fills the page. */
+.videowall-inside {
+  --width: min(18vw, 34vh);
+  --step: calc(var(--width) * 9 / 16 + 0.5rem);
+  grid-template-columns: [big-start] minmax(0, 1fr) [big-end];
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.videowall-inside.videowall-2 {
+  --width: min(28vw, 50vh);
+}
+
+.videowall-inside .videowall-tile:not(.videowall-place-0) {
   aspect-ratio: 16 / 9;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.4);
+  grid-area: auto; /* So that it's placed from the corner of the page. */
   position: absolute;
   right: 1.5rem;
   top: 1.5rem;
-  width: 28%;
+  width: var(--width);
   z-index: 2;
+}
+
+.videowall-inside .videowall-tile.videowall-place-2 {
+  top: calc(1.5rem + var(--step));
+}
+
+.videowall-inside .videowall-tile.videowall-place-3 {
+  top: calc(1.5rem + 2 * var(--step));
 }
 
 .videowall-tile {
@@ -92,13 +159,18 @@
   height: 100%;
   inset: 0;
   object-fit: cover;
-  opacity: 0;
   position: absolute;
   width: 100%;
 }
 
-.videowall-tile[data-ready="true"] > video {
+/* Hidden at once when it stops, so that the next scene's preview shows. */
+.videowall-tile > .videowall-main {
+  opacity: 0;
+}
+
+.videowall-tile[data-ready="true"] > .videowall-main {
   opacity: 1;
+  transition: opacity 0.4s;
 }
 
 .videowall-place-0 > video {
@@ -115,11 +187,13 @@
 /* Most scenes load at once, so don't flash this. */
 .videowall-loading {
   animation: videowall-appear 0.2s 0.6s both;
-  left: 50%;
-  opacity: 0.7;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 4px;
+  font-size: 0.875rem;
+  padding: 0 0.5rem;
   position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  right: 0.5rem;
+  top: 0.5rem;
 }
 
 @keyframes videowall-appear {
@@ -254,47 +328,74 @@
   width: 0;
 }
 
-/* Upright screens: the big one on top, and the others below it. */
+/* Upright screens: there's no room beside the big one, so those go below it. */
 @media (orientation: portrait) {
-  .videowall-4 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .videowall-right,
+  .videowall-left,
+  .videowall-below {
+    grid-template-columns: repeat(var(--count), minmax(0, 1fr));
     grid-template-rows: minmax(0, 3fr) minmax(0, 1fr);
   }
 
-  .videowall-4 .videowall-place-0,
-  .videowall-4 .videowall-overlay {
+  .videowall-2:not(.videowall-inside) {
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  #videowall-stage:not(.videowall-inside) .videowall-place-0,
+  #videowall-stage:not(.videowall-inside) .videowall-overlay {
     grid-column: 1 / -1;
     grid-row: 1;
   }
 
-  .videowall-4 .videowall-place-1 {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  .videowall-4 .videowall-place-2 {
-    grid-column: 2;
-    grid-row: 2;
-  }
-
-  .videowall-4 .videowall-place-3 {
-    grid-column: 3;
-    grid-row: 2;
-  }
-
-  .videowall-2 {
-    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
-  }
-
-  .videowall-2 .videowall-place-1 {
+  #videowall-stage:not(.videowall-inside) .videowall-tile:not(.videowall-place-0) {
+    align-self: stretch;
     aspect-ratio: auto;
-    box-shadow: none;
-    grid-column: 1;
+    grid-column: auto;
     grid-row: 2;
-    position: relative;
-    right: 0;
-    top: 0;
-    width: auto;
+  }
+
+  #videowall-stage:not(.videowall-inside) .videowall-tile.videowall-place-1 {
+    grid-column: 1;
+  }
+
+  #videowall-stage:not(.videowall-inside) .videowall-tile.videowall-place-2 {
+    grid-column: 2;
+  }
+
+  #videowall-stage:not(.videowall-inside) .videowall-tile.videowall-place-3 {
+    grid-column: 3;
+  }
+
+  /* Inside: a row along the top. */
+  .videowall-inside {
+    --width: 29vw;
+    --step: calc(var(--width) + 0.5rem);
+  }
+
+  .videowall-inside.videowall-2 {
+    --width: 45vw;
+  }
+
+  .videowall-inside .videowall-tile:not(.videowall-place-0) {
+    right: calc(0.5rem + 2 * var(--step));
+    top: 0.5rem;
+  }
+
+  .videowall-inside .videowall-tile.videowall-place-2 {
+    right: calc(0.5rem + var(--step));
+  }
+
+  .videowall-inside .videowall-tile.videowall-place-3,
+  .videowall-inside.videowall-2 .videowall-tile.videowall-place-1 {
+    right: 0.5rem;
+  }
+
+  .videowall-inside #videowall-held {
+    top: calc(29vw * 9 / 16 + 1rem);
+  }
+
+  .videowall-inside #videowall-sound {
+    top: calc(29vw * 9 / 16 + 4rem);
   }
 }
 
