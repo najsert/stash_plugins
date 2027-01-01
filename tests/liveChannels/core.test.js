@@ -7,7 +7,7 @@ const path = require("path");
 process.env.TZ = "Europe/Stockholm"; // Has daylight saving time.
 global.window = {};
 eval(fs.readFileSync(path.join(__dirname, "../../plugins/liveChannels/core.js"), "utf8"));
-const { broadcastDay, programmeAt, pickStreams, savedFilterToSceneFilter } = window.LiveChannelsCore;
+const { broadcastDay, programmeAt, programmesBetween, guideCells, pickStreams, savedFilterToSceneFilter } = window.LiveChannelsCore;
 
 const at = (...args) => new Date(...args).getTime();
 const NOON = at(2027, 0, 10, 12);
@@ -72,6 +72,28 @@ test("adding a scene keeps the order of the others", () => {
 test("one scene repeats, and no scenes gives nothing", () => {
   walk(library(1, () => 7.13), "a", at(2027, 0, 10, 5), at(2027, 0, 10, 6));
   assert.equal(programmeAt([], "a", NOON), null);
+});
+
+test("the guide lists exactly what the player shows", () => {
+  const cases = [library(7), library(300), library(2, () => 33.367), library(3, (i) => 0.1 + i * 0.7)];
+  for (const scenes of cases) {
+    const from = at(2027, 0, 10, 4, 55);
+    const to = at(2027, 0, 10, 5, 20); // Across the start of a new day.
+    assert.deepEqual(programmesBetween(scenes, "a", from, to), walk(scenes, "a", from, to));
+  }
+  assert.deepEqual(programmesBetween([], "a", NOON, NOON + 1), []);
+});
+
+test("short scenes in a row share a guide cell, up to the half hour", () => {
+  const min = 60000;
+  const p = (id, start, end) => ({ id, start: start * min, end: end * min });
+  const cells = guideCells(
+    [p("a", 0, 20), p("b", 20, 22), p("c", 22, 29), p("d", 29, 31), p("e", 31, 33), p("f", 33, 60), p("g", 60, 61)],
+    8 * min,
+    30 * min,
+  );
+  assert.deepEqual(cells.map((c) => c.ids.join("")), ["a", "bcd", "e", "f", "g"]);
+  assert.deepEqual([cells[1].start, cells[1].end], [20 * min, 31 * min]);
 });
 
 test("a large library is fast", () => {

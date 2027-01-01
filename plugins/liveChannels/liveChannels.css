@@ -27,7 +27,18 @@
   cursor: none;
 }
 
-#live-channels > video {
+.live-channels-screen {
+  inset: 0;
+  position: absolute;
+}
+
+.live-channels-with-guide .live-channels-screen {
+  bottom: auto;
+  height: 38%;
+  right: 55%;
+}
+
+.live-channels-screen > video {
   height: 100%;
   object-fit: contain;
   width: 100%;
@@ -237,4 +248,184 @@
 .live-channels-picker {
   flex: 1;
   min-width: 0;
+}
+
+/* ---- Programme guide */
+.live-channels-guide {
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+  pointer-events: none; /* The picture is behind the empty corner. */
+  position: absolute;
+}
+
+.live-channels-guide > * {
+  pointer-events: auto;
+}
+
+.live-channels-details {
+  display: flex;
+  flex: 0 0 38%;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-left: 45%;
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem 3.5rem 0.5rem 1.5rem;
+}
+
+.live-channels-details h4 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.live-channels-details-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.live-channels-close {
+  position: absolute;
+  right: 0.75rem;
+  top: 0.75rem;
+}
+
+.live-channels-guide .btn.minimal {
+  color: #fff;
+}
+
+.live-channels-grid {
+  background: #10161a;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.live-channels-row {
+  border-bottom: 1px solid #10161a;
+  display: flex;
+  height: 3.25rem;
+}
+
+.live-channels-rows {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.live-channels-header {
+  background: #202b33;
+  flex: 0 0 auto;
+  height: 2.25rem;
+  overflow-y: auto;
+  scrollbar-gutter: stable; /* Lines the times up with the rows. */
+}
+
+.live-channels-row > :first-child {
+  align-items: center;
+  background: #202b33;
+  border: 0;
+  border-right: 2px solid #10161a;
+  color: #7dff8a;
+  display: flex;
+  flex: 0 0 11rem;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0 0.5rem;
+  text-align: left;
+}
+
+.live-channels-row > :first-child > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-channels-header > :first-child {
+  justify-content: space-between;
+}
+
+.live-channels-row > button[aria-current="true"] {
+  background: #30404d;
+}
+
+.live-channels-track {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.live-channels-time {
+  border-left: 1px solid #5c7080;
+  bottom: 0;
+  padding: 0.4rem 0 0 0.4rem;
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+
+.live-channels-cell {
+  background: #30404d;
+  border: 2px solid transparent;
+  border-right-color: #10161a;
+  bottom: 0;
+  color: #f5f8fa;
+  overflow: hidden;
+  padding: 0 0.4rem;
+  position: absolute;
+  text-align: left;
+  text-overflow: ellipsis;
+  top: 0;
+  white-space: nowrap;
+}
+
+.live-channels-cell.live-channels-on-now {
+  background: #3f5566;
+}
+
+.live-channels-cell[aria-pressed="true"] {
+  background: #137cbd;
+  border-color: #fff;
+}
+
+.live-channels-now {
+  background: #7dff8a;
+  bottom: 0;
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  width: 2px;
+}
+
+.live-channels-row-message {
+  opacity: 0.75;
+  overflow: hidden;
+  padding: 0.9rem 0.5rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 699.98px) {
+  .live-channels-with-guide .live-channels-screen {
+    height: 30%;
+    right: 0;
+  }
+
+  .live-channels-guide {
+    top: 30%;
+  }
+
+  .live-channels-details {
+    flex-basis: 35%;
+    margin: 0;
+    padding: 0.5rem 3.5rem 0.5rem 1rem;
+  }
+
+  .live-channels-row > :first-child {
+    flex-basis: 6rem;
+  }
 }

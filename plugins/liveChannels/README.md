@@ -12,17 +12,26 @@ Each is built from a tag (with its sub-tags), a studio (with its subsidiaries), 
 | ← → | Volume |
 | M | Mute |
 | F | Full screen |
+| G | Programme guide |
 | I | Show or hide what's on |
 | Space | Pause, and back to live |
 
 The same controls, except pause, are at the bottom of the picture when you move the mouse or tap.
+
+## Programme guide
+
+Shows what every channel plays from now to a day ahead, while the picture keeps playing in the corner. Move with the arrow
+keys or Page Up / Page Down, press Enter to watch the selected channel, and G or Esc to close. With a mouse or by touch,
+click a scene to see its details and click it again to watch its channel.
+
+Scenes shorter than 8 minutes (5 on a phone) that follow each other share a box, because they'd be too narrow to read.
 
 ## How the schedule works
 
 - Each channel plays all its scenes in a shuffled order before any repeats, and gets a new order every day at 05:00. A scene
   that is on at 05:00 is cut off.
 - The order is worked out from the channel and the date, so every device in the same time zone shows the same thing at the
-  same time. Adding or removing scenes can shift what's on.
+  same time. Adding or removing scenes can shift what's on, and what the guide shows.
 - Changes to the library are picked up within half an hour, or when you reload the page.
 
 ## Good to know

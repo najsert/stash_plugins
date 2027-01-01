@@ -150,6 +150,9 @@
 
   const sceneTitle = (scene) => scene.title || (scene.files[0] && scene.files[0].basename) || `#${scene.id}`;
 
+  const clock = (time) => new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const Guide = window.LiveChannelsGuide({ query, sceneTitle, clock, Icon });
+
   // ---- Settings kept in this browser
   function readStore() {
     try {
@@ -326,7 +329,7 @@
         stopVideo();
       },
       pause: () => video.pause(),
-      preload: (ch) => scenesOf(ch).catch(() => {}),
+      scenesOf,
       allowSound() {
         if (!state.soundBlocked) return;
         video.muted = false;
@@ -493,8 +496,6 @@
   }
 
   // ---- The page
-  const clock = (time) => new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
   function message(tv) {
     switch (tv.status) {
       case "standby":
@@ -545,6 +546,8 @@
     const [current, setCurrent] = useState(null); // Channel ID
     const [tv, setTv] = useState({ status: "tuning" });
     const [editing, setEditing] = useState(false);
+    const [guide, setGuide] = useState(false);
+    const guideKeys = useRef({});
     const [digits, setDigits] = useState("");
     const [volume, setVolume] = useState(() => readStore().volume ?? 1);
     const [muted, setMuted] = useState(() => !!readStore().muted);
@@ -589,6 +592,13 @@
       return () => player.current.destroy();
     }, []);
 
+    function watchFromGuide(id) {
+      player.current.allowSound();
+      setGuide(false);
+      setCurrent(id);
+      wake();
+    }
+
     const zapped = useRef(false);
     useEffect(() => {
       if (!channel) return;
@@ -598,7 +608,7 @@
       wake();
       // Have the neighbours' schedules ready for the next zap.
       const timer = setTimeout(() => {
-        [1, -1].forEach((n) => player.current.preload(neighbour(n)));
+        [1, -1].forEach((n) => player.current.scenesOf(neighbour(n)).catch(() => {}));
       }, 1000);
       return () => clearTimeout(timer);
     }, [current]);
@@ -650,6 +660,7 @@
       await saveChannels(list);
       setChannels(list);
       setEditing(false);
+      if (!list.length) setGuide(false);
       if (!list.some((c) => c.id === current)) {
         setCurrent(list.length ? list[0].id : null);
         if (!list.length) player.current.stop();
@@ -674,19 +685,20 @@
       const target = e.target instanceof Element ? e.target : document.body;
       const isSlider = target.matches("input[type=range]");
       if (!isSlider && target.closest("input, select, textarea, [contenteditable=true]")) return;
-      const actions = {
+      const shared = { m: toggleMute, f: toggleFullscreen, g: () => setGuide(!guide) };
+      const watching = {
         ArrowUp: () => zap(1),
         ArrowDown: () => zap(-1),
         PageUp: () => zap(1),
         PageDown: () => zap(-1),
         ArrowRight: () => changeVolume(volume + 0.05),
         ArrowLeft: () => changeVolume(volume - 0.05),
-        m: toggleMute,
-        f: toggleFullscreen,
         i: () => (now < awakeUntil ? setAwakeUntil(0) : wake()),
       };
-      let action = actions[e.key];
-      if (/^[0-9]$/.test(e.key)) action = () => setDigits((d) => (d + e.key).slice(-3));
+      let action = { ...(guide ? guideKeys.current : watching), ...shared }[e.key];
+      // On a button or link, Enter presses it. The guide's own cells are the exception.
+      if (e.key === "Enter" && target.closest("a, button:not(.live-channels-cell)")) return;
+      if (!guide && /^[0-9]$/.test(e.key)) action = () => setDigits((d) => (d + e.key).slice(-3));
       // On a button or link, the space bar presses it.
       if (e.key === " " && !target.closest("button, a")) action = togglePause;
       if (!action) return;
@@ -710,13 +722,36 @@
       {
         ref: root,
         id: "live-channels",
-        className: osd || !channel ? "" : "live-channels-idle",
+        className: guide ? "live-channels-with-guide" : osd || !channel ? "" : "live-channels-idle",
         "data-status": channel ? tv.status : "off",
         onMouseMove: wake,
         onTouchStart: wake,
       },
-      h("video", { ref: video, playsInline: true, disableRemotePlayback: true }),
-      channel && tv.status !== "playing" && tv.status !== "paused" && h("div", { className: "live-channels-static" }),
+      h(
+        "div",
+        { className: "live-channels-screen" },
+        h("video", { ref: video, playsInline: true, disableRemotePlayback: true }),
+        channel &&
+          tv.status !== "playing" &&
+          tv.status !== "paused" &&
+          h("div", { className: "live-channels-static" }),
+        text && h("div", { className: "live-channels-message", role: "status" }, text),
+        channel &&
+          tv.status === "paused" &&
+          h(
+            "div",
+            { className: "live-channels-message" },
+            h(Button, { id: "live-channels-resume", onClick: togglePause }, "Back to live"),
+          ),
+        channel &&
+          tv.soundBlocked &&
+          h(
+            Button,
+            { id: "live-channels-sound", onClick: toggleMute },
+            h(Icon, { icon: Icons.faVolumeXmark }),
+            " Turn on sound",
+          ),
+      ),
       loadError &&
         h(
           "div",
@@ -733,15 +768,8 @@
           h("p", null, "Build one from a tag, studio, performer or saved filter."),
           h(Button, { id: "live-channels-first", onClick: edit }, "Add channels"),
         ),
-      text && h("div", { className: "live-channels-message", role: "status" }, text),
       channel &&
-        tv.status === "paused" &&
-        h(
-          "div",
-          { className: "live-channels-message" },
-          h(Button, { id: "live-channels-resume", onClick: togglePause }, "Back to live"),
-        ),
-      channel &&
+        !guide &&
         h(
           "div",
           { className: "live-channels-osd" },
@@ -769,19 +797,23 @@
                 "aria-label": "Volume",
                 onChange: (e) => changeVolume(Number(e.target.value)),
               }),
+              button("Programme guide", Icons.faTableList, () => setGuide(true), { id: "live-channels-open-guide" }),
               button("Edit channels", Icons.faPen, edit, { id: "live-channels-edit" }),
               button("Full screen", Icons.faExpand, toggleFullscreen),
             ),
           ),
         ),
-      channel &&
-        tv.soundBlocked &&
-        h(
-          Button,
-          { id: "live-channels-sound", onClick: toggleMute },
-          h(Icon, { icon: Icons.faVolumeXmark }),
-          " Turn on sound",
-        ),
+      guide &&
+        channel &&
+        h(Guide, {
+          channels,
+          current,
+          now,
+          keys: guideKeys,
+          scenesOf: player.current.scenesOf,
+          onWatch: watchFromGuide,
+          onClose: () => setGuide(false),
+        }),
       editing && h(Editor, { channels, onSave: save, onHide: () => setEditing(false) }),
     );
   }

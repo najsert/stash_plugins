@@ -50,23 +50,66 @@
     return order;
   }
 
-  // What a channel shows at a given time. Depends only on the arguments, so every device agrees.
-  // scenes: [{ id, duration }], with the duration in seconds and above 0.
-  function programmeAt(scenes, channelId, time) {
-    const total = scenes.reduce((sum, s) => sum + s.duration * 1000, 0);
-    if (!total) return null;
-    const day = broadcastDay(time);
-    const round = Math.floor((time - day.start) / total);
-    const order = roundOrder(scenes, channelId, day.key, round);
-    let start = day.start + round * total;
-    for (let i = 0; i < order.length; i++) {
-      const end = start + order[i].duration * 1000;
-      // The last one also catches a rounding error at the end of a round.
-      if (time < end || i === order.length - 1) {
-        return { id: order[i].id, start, end: Math.min(end, day.end) };
-      }
-      start = end;
+  // The guide and the player ask for the same rounds again and again, and sorting a large library is slow.
+  const knownOrders = new WeakMap();
+  function cachedOrder(scenes, channelId, dayKey, round) {
+    if (!knownOrders.has(scenes)) knownOrders.set(scenes, new Map());
+    const known = knownOrders.get(scenes);
+    const key = `${channelId}:${dayKey}:${round}`;
+    if (!known.has(key)) {
+      if (known.size > 20) known.clear();
+      known.set(key, roundOrder(scenes, channelId, dayKey, round));
     }
+    return known.get(key);
+  }
+
+  // Whole milliseconds, so that the times add up exactly.
+  const length = (scene) => Math.max(1, Math.round(scene.duration * 1000));
+
+  // What a channel shows from one time to another, including what's already on at the start.
+  // Depends only on the arguments, so every device agrees.
+  // scenes: [{ id, duration }], with the duration in seconds and above 0.
+  function programmesBetween(scenes, channelId, from, to) {
+    const out = [];
+    const total = scenes.reduce((sum, s) => sum + length(s), 0);
+    if (!total) return out;
+    let time = from;
+    while (time < to) {
+      const day = broadcastDay(time);
+      const round = Math.floor((time - day.start) / total);
+      let start = day.start + round * total;
+      for (const scene of cachedOrder(scenes, channelId, day.key, round)) {
+        const end = start + length(scene);
+        if (time < end) {
+          time = Math.min(end, day.end);
+          out.push({ id: scene.id, start, end: time });
+          if (time >= to || time === day.end) break;
+        }
+        start = end;
+      }
+    }
+    return out;
+  }
+
+  function programmeAt(scenes, channelId, time) {
+    return programmesBetween(scenes, channelId, time, time + 1)[0] || null;
+  }
+
+  // Turns programmes into cells for the guide. Short ones in a row share a cell, because they'd be too narrow to
+  // read, but a cell never runs past a multiple of `mark`.
+  function guideCells(programmes, shortest, mark) {
+    const cells = [];
+    for (const p of programmes) {
+      const short = p.end - p.start < shortest;
+      const last = cells[cells.length - 1];
+      if (short && last && last.short && Math.floor(last.start / mark) === Math.floor(p.start / mark)) {
+        last.end = p.end;
+        last.ids.push(p.id);
+      } else {
+        cells.push({ start: p.start, end: p.end, short, ids: [p.id] });
+      }
+    }
+    return cells;
   }
 
   // ---- Saved filters
@@ -237,5 +280,12 @@
     return [seek(direct), ...rest].filter(Boolean);
   }
 
-  window.LiveChannelsCore = { broadcastDay, programmeAt, savedFilterToSceneFilter, pickStreams };
+  window.LiveChannelsCore = {
+    broadcastDay,
+    programmeAt,
+    programmesBetween,
+    guideCells,
+    savedFilterToSceneFilter,
+    pickStreams,
+  };
 })();

@@ -83,7 +83,7 @@ async function open(path = PAGE, { init } = {}) {
 }
 const status = (p) => p.getAttribute("#live-channels", "data-status");
 const waitStatus = (p, s, ms) => until(async () => (await status(p)) === s, `status ${s}`, ms);
-const video = (p, f) => p.$eval("#live-channels > video", new Function("v", "return " + f));
+const video = (p, f) => p.$eval("#live-channels video", new Function("v", "return " + f));
 const shown = (p) =>
   p.locator(".live-channels-title").getAttribute("href").then((x) => x.match(/\d+$/)[0]);
 const channelText = (p) => p.locator(".live-channels-channel").innerText();
@@ -350,6 +350,97 @@ const T = {
     await p.click("#live-channels-save");
     await until(async () => /forced failure/.test(await p.locator(".modal-body").innerText()), "error shown");
     assert.equal(await p.inputValue(".live-channels-list input"), "New name");
+    return p;
+  },
+
+  async "guide: shows the schedule, and tunes in from it"() {
+    const list = [
+      [ch("t", "tag", X.parent, "Tag channel"), [1, 2, 3]],
+      [ch("s", "studio", X.studio, "Studio channel"), [3, 4]],
+      [ch("v", "filter", X.avi, "AVI channel"), [9]],
+      [ch("e", "tag", X.empty, "Empty channel"), []],
+      [ch("o", "filter", X.odd, "Odd channel"), []],
+    ];
+    await setChannels(list.map(([c]) => c));
+    const p = await open();
+    await waitStatus(p, "playing");
+    await p.keyboard.press("g");
+    await until(async () => !(await p.locator(".live-channels-rows").innerText()).match(/…/), "titles loaded");
+    const rows = await p.locator(".live-channels-rows .live-channels-row").allInnerTexts();
+    assert.match(rows[3], /No scenes/);
+    assert.match(rows[4], /something_new/);
+    assert.equal(await status(p), "playing");
+
+    const details = () => p.locator(".live-channels-details").innerText();
+    const title = async (id) => {
+      const s = (await gql("query($i:ID!){findScene(id:$i){title files{basename}}}", { i: id })).findScene;
+      return s.title || s.files[0].basename;
+    };
+    assert.match(await details(), /On now/);
+    assert.ok((await details()).startsWith(await title((await expected(p, "t", await clips([1, 2, 3]))).id)));
+
+    // Along the channel, past the edge of the page, compared with the schedule
+    const scenes = await clips([1, 2, 3]);
+    let at = await p.evaluate(() => Date.now());
+    const next = (t) =>
+      p.evaluate(([s, x]) => window.LiveChannelsCore.programmeAt(s, "t", x).end, [scenes, t]);
+    for (let i = 0; i < 22; i++) {
+      await p.keyboard.press("ArrowRight");
+      at = await next(at);
+      const id = await p.evaluate(([s, x]) => window.LiveChannelsCore.programmeAt(s, "t", x).id, [scenes, at]);
+      const want = await title(id);
+      await until(async () => (await details()).startsWith(want), `programme ${i}: ${want}`);
+      assert.equal(await p.locator('.live-channels-cell[aria-pressed="true"]').count(), 1);
+    }
+    assert.ok(!/On now/.test(await details()));
+    await p.screenshot({ path: "/rig/shots/guide-later.png" });
+    for (let i = 0; i < 30; i++) await p.keyboard.press("ArrowLeft");
+    assert.match(await details(), /On now/);
+
+    await p.screenshot({ path: "/rig/shots/guide.png" });
+    await p.keyboard.press("ArrowDown");
+    assert.match(await details(), /Studio channel/);
+    await p.keyboard.press("Enter");
+    await p.waitForSelector(".live-channels-guide", { state: "detached" });
+    await until(async () => (await channelText(p)).includes("Studio channel"), "studio channel");
+    await until(async () => (await video(p, "v.currentTime")) > 0, "tuned in");
+    await waitStatus(p, "playing");
+    await assertLive(p, "s", [3, 4]);
+
+    // With the mouse: the first click selects, the second tunes in.
+    await p.mouse.move(300, 300);
+    await p.click("#live-channels-open-guide");
+    const other = p.locator(".live-channels-row", { hasText: "Tag channel" }).locator(".live-channels-cell").nth(1);
+    await other.click();
+    assert.match(await details(), /Tag channel/);
+    await p.setViewportSize({ width: 390, height: 780 });
+    await sleep(1200);
+    await p.screenshot({ path: "/rig/shots/guide-phone.png" });
+    await p.setViewportSize({ width: 1400, height: 800 });
+    await p.locator('.live-channels-cell[aria-pressed="true"]').click();
+    await until(async () => (await channelText(p)).includes("Tag channel"), "tag channel");
+    await p.keyboard.press("g");
+    await p.waitForSelector(".live-channels-guide");
+    await p.keyboard.press("Escape");
+    await p.waitForSelector(".live-channels-guide", { state: "detached" });
+    return p;
+  },
+
+  async "guide: stops a day ahead, and pages there and back"() {
+    await setChannels([ch("t", "tag", X.parent)]);
+    const p = await open();
+    await waitStatus(p, "playing");
+    await p.keyboard.press("g");
+    await p.waitForSelector(".live-channels-cell");
+    const later = p.locator("button[title=Later]"),
+      earlier = p.locator("button[title=Earlier]");
+    assert.ok(await earlier.isDisabled());
+    for (let i = 0; i < 20 && (await later.isEnabled()); i++) await p.keyboard.press("PageDown");
+    assert.ok(await later.isDisabled());
+    for (let i = 0; i < 30; i++) await p.keyboard.press("ArrowRight");
+    assert.equal(await p.locator('.live-channels-cell[aria-pressed="true"]').count(), 1);
+    for (let i = 0; i < 20 && (await earlier.isEnabled()); i++) await p.keyboard.press("PageUp");
+    await until(async () => /On now/.test(await p.locator(".live-channels-details").innerText()), "back to now");
     return p;
   },
 
