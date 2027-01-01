@@ -1,0 +1,10 @@
+name: Mixtape
+description: Plays a continuous mix cut from your scene markers. Pick a length and a few tags.
+version: 0.1.0
+url: https://github.com/najsert/stash_plugins
+ui:
+  javascript:
+    - core.js
+    - mixtape.js
+  css:
+    - mixtape.css

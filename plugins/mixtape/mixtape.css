@@ -1,0 +1,210 @@
+#mixtape-setup {
+  margin: 1.5rem auto;
+  max-width: 36rem;
+  padding: 0 1rem;
+}
+
+#mixtape-setup select.form-control {
+  padding-right: 2rem;
+  width: auto;
+}
+
+#mixtape-stage {
+  background: #000;
+  bottom: 0;
+  color: #fff;
+  left: 0;
+  overflow: hidden;
+  position: fixed;
+  right: 0;
+  top: 48.75px; /* Stash's navbar */
+  z-index: 5;
+}
+
+/* Stash moves the navbar to the bottom here. */
+@media (max-width: 575.98px) and (orientation: portrait) {
+  #mixtape-stage {
+    bottom: 48.75px;
+    top: 0;
+  }
+
+  /* Phones have buttons for it, and this leaves the rest on one line. */
+  .mixtape-controls input[type="range"] {
+    display: none;
+  }
+}
+
+#mixtape-stage:fullscreen {
+  bottom: 0;
+  top: 0;
+}
+
+#mixtape-player {
+  inset: 0;
+  position: absolute;
+}
+
+#mixtape-player.mixtape-idle {
+  cursor: none;
+}
+
+#mixtape-player > video {
+  background: #000;
+  height: 100%;
+  inset: 0;
+  object-fit: contain;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  transition: opacity 0.4s;
+  width: 100%;
+}
+
+#mixtape-player > video.mixtape-front {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mixtape-loading,
+.mixtape-over {
+  background: rgba(0, 0, 0, 0.75);
+  border-radius: 6px;
+  left: 50%;
+  max-width: 90%;
+  padding: 1rem 1.5rem;
+  position: absolute;
+  text-align: center;
+  top: 45%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  z-index: 2;
+}
+
+/* Most clips load at once, so don't flash this. */
+.mixtape-loading {
+  animation: mixtape-appear 0.2s 0.6s both;
+}
+
+@keyframes mixtape-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.mixtape-over > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+  margin-top: 1rem;
+}
+
+.mixtape-osd {
+  pointer-events: none;
+  text-shadow: 0 1px 3px #000;
+  transition: opacity 0.3s;
+}
+
+.mixtape-idle .mixtape-osd {
+  opacity: 0;
+}
+
+.mixtape-bottom {
+  align-items: flex-end;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.85));
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  justify-content: space-between;
+  left: 0;
+  padding: 4rem 1.5rem 1rem;
+  position: absolute;
+  right: 0;
+}
+
+.mixtape-info a,
+.mixtape-controls,
+.mixtape-timeline {
+  pointer-events: auto;
+}
+
+.mixtape-idle .mixtape-osd * {
+  pointer-events: none;
+}
+
+.mixtape-info {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.mixtape-marker {
+  font-size: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.mixtape-info a.mixtape-scene {
+  color: #fff;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mixtape-controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.mixtape-controls .btn.minimal {
+  color: #fff;
+  font-size: 1.25rem;
+}
+
+.mixtape-controls input[type="range"] {
+  margin: 0 0.5rem;
+  width: 6rem;
+}
+
+.mixtape-timeline {
+  align-items: center;
+  display: flex;
+  flex: 1 0 100%;
+  font-variant-numeric: tabular-nums;
+  gap: 0.75rem;
+}
+
+.mixtape-bar {
+  cursor: pointer;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0;
+}
+
+.mixtape-bar > div {
+  background: rgba(255, 255, 255, 0.3);
+  border-right: 1px solid #000;
+  flex: 1 1 0;
+  height: 6px;
+  min-width: 0;
+}
+
+/* So many clips that the gaps would fill the bar. */
+.mixtape-bar-dense > div {
+  border: 0;
+}
+
+.mixtape-bar > div > div {
+  background: #ffb347;
+  height: 100%;
+}
+
+#mixtape-sound {
+  left: 1.5rem;
+  position: absolute;
+  top: 1.5rem;
+  z-index: 2;
+}
