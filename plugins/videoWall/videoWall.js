@@ -16,7 +16,15 @@
   // Browsers allow six connections to a server, and each picture can hold one. More than four would block the rest.
   const SIZES = [2, 4];
   const PACES = [3, 5, 10, 15, 30, 60]; // Seconds
-  const DEFAULTS = { tags: [], size: 4, pace: 10, sound: true };
+  // Where the small pictures go
+  const LAYOUTS = [
+    ["right", "Right"],
+    ["left", "Left"],
+    ["below", "Below"],
+    ["inside", "Inside"],
+  ];
+  const isLayout = (name) => LAYOUTS.some(([l]) => l === name);
+  const DEFAULTS = { tags: [], size: 4, layout: "right", pace: 10, sound: true };
 
   const STREAM_TIMEOUT = 30000;
   const STALL_CUT = 3000; // The big picture stands still for this long: cut to another.
@@ -24,6 +32,7 @@
   const MAX_FAILURES = 5; // In a row for one picture, before it takes a break.
   const RETRY_AFTER = 15000;
   const MAX_PUT_OFF = 3; // Scenes to pass over, looking for one that doesn't need transcoding.
+  const FADE = 400; // From preview to video, as in the CSS
   const OSD_TIME = 4000;
 
   const client = () => Api.utils.StashService.getClient();
@@ -66,6 +75,10 @@
         performers {
           id
           name
+        }
+        paths {
+          screenshot
+          preview
         }
         sceneStreams {
           url
@@ -146,20 +159,22 @@
   // Plays scenes on all the <video>s and decides which one is big. Calls onChange with its state:
   //   status: loading | playing | paused | failed
   //   places: indexes of the pictures by where they are. The first is the big one.
-  //   tiles: for each picture { scene, ready }
+  //   tiles: for each picture { scene, ready }. Until it's ready, the scene's preview plays.
   //   held: no cuts until released, soundBlocked: the browser only allowed it without sound
-  function createDirector(videos, scenes, options, onChange) {
+  function createDirector(videos, previews, scenes, options, onChange) {
     const safari = /^((?!chrome|chromium|android|crios|fxios).)*safari/i.test(navigator.userAgent);
     const picker = Core.createPicker(scenes);
     const needsLive = new Set(); // Scenes that only play transcoded
     const tiles = videos.map((video, index) => ({
       index,
       video,
+      preview: previews[index], // A second <video>, behind the first
       id: null, // The scene that's on or loading
       scene: null,
       ready: false,
       live: false,
       since: 0, // When it came on
+      at: 0, // Seconds into the scene where it starts
       offset: 0, // Seconds into the scene where the stream starts
       load: null, // Aborted to drop the current stream
       restAt: 0, // When it gave up finding something that plays
@@ -172,6 +187,7 @@
     let hidden = false; // Paused because the page is out of sight
     let held = false;
     let wanted = false; // Cut as soon as another picture is ready.
+    let picked = null; // Cut to this picture as soon as it's ready.
     let elapsed = 0; // Milliseconds since the last cut
     let lastTick = Date.now();
     let soundBlocked = false;
@@ -198,6 +214,22 @@
         tile.video.removeAttribute("src");
         tile.video.load();
       }
+      hidePreview(tile);
+    }
+
+    function showPreview(tile, { paths }) {
+      const { preview } = tile;
+      // The still shows until the preview has loaded, or instead of it if Stash hasn't generated one.
+      if (paths.screenshot) preview.poster = paths.screenshot;
+      if (!paths.preview) return;
+      preview.src = paths.preview;
+      if (!paused) preview.play().catch(() => {});
+    }
+    function hidePreview({ preview }) {
+      preview.removeAttribute("poster");
+      if (!preview.hasAttribute("src")) return;
+      preview.removeAttribute("src");
+      preview.load();
     }
 
     // Returns "ok", "failed" or "busy": it needs transcoding, and there's enough of that going on.
@@ -218,10 +250,17 @@
           continue;
         }
         tile.live = stream.live;
+        // Before the preview, so that it's first in line for a connection.
+        const opening = openStream(tile.video, stream, at, signal);
+        if (tile.scene !== scene) {
+          Object.assign(tile, { scene, at });
+          hidePreview(tile);
+          showPreview(tile, scene);
+          emit();
+        }
         try {
-          await openStream(tile.video, stream, at, signal);
+          await opening;
           tile.offset = stream.seekable ? 0 : at;
-          tile.scene = scene;
           return "ok";
         } catch {
           if (signal.aborted) return "failed";
@@ -266,8 +305,10 @@
       tile.moved = { time: -1, at: Date.now() };
       tile.video.addEventListener("error", () => lose(tile), { signal });
       if (!big().ready) show(tile);
+      else if (picked === tile) cut(tile.index);
       else applySound();
       if (!paused) play(tile);
+      setTimeout(() => !signal.aborted && hidePreview(tile), FADE);
       emit();
     }
 
@@ -300,6 +341,7 @@
       [places[0], places[place]] = [places[place], places[0]];
       elapsed = 0;
       wanted = false;
+      picked = null;
       held = false;
       applySound();
       emit();
@@ -327,7 +369,10 @@
 
     function pause() {
       paused = true;
-      for (const t of tiles) t.video.pause();
+      for (const t of tiles) {
+        t.video.pause();
+        t.preview.pause();
+      }
       emit();
     }
     function resume() {
@@ -337,6 +382,7 @@
       for (const t of tiles) {
         t.moved.at = Date.now();
         if (t.ready) play(t);
+        else if (t.preview.hasAttribute("src")) t.preview.play().catch(() => {});
       }
       emit();
     }
@@ -379,7 +425,7 @@
       { signal: events.signal },
     );
 
-    for (const v of videos) v.muted = true; // Until it's big
+    for (const v of [...videos, ...previews]) v.muted = true; // Until it's big, and previews always
     tiles.forEach(fill);
 
     return {
@@ -389,9 +435,9 @@
       },
       // place: where the small picture is, from 1
       pick(place) {
-        if (place >= places.length || !tiles[places[place]].ready) return;
+        if (place >= places.length) return;
         if (paused) resume();
-        cut(places[place]);
+        if (!cut(places[place])) picked = tiles[places[place]];
       },
       toggleHold() {
         held = !held;
@@ -414,7 +460,7 @@
         emit();
       },
       progress: () => (held ? 0 : Math.min(1, elapsed / (pace * 1000))),
-      position: () => big().offset + big().video.currentTime,
+      position: () => (big().ready ? big().offset + big().video.currentTime : big().at),
       destroy() {
         destroyed = true;
         clearInterval(ticker);
@@ -425,8 +471,8 @@
   }
 
   // ---- The wall
-  function Wall({ scenes, options, onPace, onRetry, onChange }) {
-    const { size, pace } = options;
+  function Wall({ scenes, options, change, onRetry, onChange }) {
+    const { size, pace, layout } = options;
     const [state, setState] = useState(() => ({
       status: "loading",
       places: Array.from({ length: size }, (_, i) => i),
@@ -439,6 +485,7 @@
     const [awake, setAwake] = useState(true);
     const stage = useRef(null);
     const videos = useRef([]);
+    const previews = useRef([]);
     const bar = useRef(null);
     const director = useRef(null);
     const sleepTimer = useRef(null);
@@ -453,7 +500,7 @@
     }
 
     useEffect(() => {
-      const d = createDirector(videos.current, scenes, { pace, volume, muted }, setState);
+      const d = createDirector(videos.current, previews.current, scenes, { pace, volume, muted }, setState);
       director.current = d;
       wake();
       const timer = setInterval(() => {
@@ -480,8 +527,13 @@
       const value = PACES[PACES.indexOf(pace) + step];
       if (value) {
         director.current.setPace(value);
-        onPace(value);
+        change({ pace: value });
       }
+      wake();
+    }
+    function nextLayout() {
+      const index = LAYOUTS.findIndex(([l]) => l === layout);
+      change({ layout: LAYOUTS[(index + 1) % LAYOUTS.length][0] });
       wake();
     }
     function act(name, ...args) {
@@ -508,6 +560,7 @@
         ArrowDown: () => changeSound(volume - 0.05, false),
         "+": () => changePace(1),
         "-": () => changePace(-1),
+        l: nextLayout,
         m: toggleMute,
         f: toggleFullscreen,
       };
@@ -534,7 +587,7 @@
       {
         id: "videowall-stage",
         ref: stage,
-        className: `videowall-${size}${awake || state.status !== "playing" ? "" : " videowall-idle"}`,
+        className: `videowall-${size} videowall-${layout}${awake || state.status !== "playing" ? "" : " videowall-idle"}`,
         "data-status": state.status,
         onMouseMove: wake,
         onTouchStart: wake,
@@ -557,8 +610,19 @@
           },
           h("video", {
             ref: (v) => {
+              previews.current[i] = v;
+            },
+            className: "videowall-preview",
+            preload: "auto",
+            loop: true,
+            playsInline: true,
+            disableRemotePlayback: true,
+          }),
+          h("video", {
+            ref: (v) => {
               videos.current[i] = v;
             },
+            className: "videowall-main",
             preload: "auto",
             playsInline: true,
             disableRemotePlayback: true,
@@ -641,6 +705,7 @@
                   "aria-label": "Volume",
                   onChange: (e) => changeSound(Number(e.target.value), false),
                 }),
+                button("Move the small pictures", Icons.faTableColumns, nextLayout, { id: "videowall-layout" }),
                 button("Change the wall", Icons.faSliders, onChange, { id: "videowall-edit" }),
                 button("Full screen", Icons.faExpand, toggleFullscreen),
               ),
@@ -716,6 +781,14 @@
         help: "Two is easier on your server and browser.",
       }),
       h(Choice, {
+        id: "videowall-layout-choice",
+        label: "Small pictures",
+        values: LAYOUTS,
+        value: options.layout,
+        onChange: (layout) => change({ layout }),
+        help: "Beside, below or inside the big picture. On an upright screen, right and left go below it.",
+      }),
+      h(Choice, {
         id: "videowall-sound-choice",
         label: "Sound",
         values: [
@@ -751,10 +824,11 @@
   }
 
   function readOptions() {
-    const { size, pace, sound } = readStore();
+    const { size, layout, pace, sound } = readStore();
     return {
       tags: null, // Until their names are loaded
       size: SIZES.includes(size) ? size : DEFAULTS.size,
+      layout: isLayout(layout) ? layout : DEFAULTS.layout,
       pace: PACES.includes(pace) ? pace : DEFAULTS.pace,
       sound: typeof sound === "boolean" ? sound : DEFAULTS.sound,
     };
@@ -814,7 +888,7 @@
         key: run,
         scenes,
         options,
-        onPace: (pace) => change({ pace }),
+        change,
         onRetry: () => setRun(run + 1),
         onChange: () => {
           if (document.fullscreenElement) document.exitFullscreen();

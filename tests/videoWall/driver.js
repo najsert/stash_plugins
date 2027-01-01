@@ -67,14 +67,14 @@ async function open(path = PAGE, { init, options } = {}) {
 const status = (p) => p.getAttribute("#videowall-stage", "data-status");
 const waitStatus = (p, s, ms) => until(async () => (await status(p)) === s, `status ${s}`, ms);
 const video = (p, place, f) =>
-  p.$eval(`.videowall-place-${place} > video`, new Function("v", "return " + f));
+  p.$eval(`.videowall-place-${place} > .videowall-main`, new Function("v", "return " + f));
 const sceneAt = (p, place) => video(p, place, "(v.src.match(/scene\\/(\\d+)/) || [])[1]");
 const ready = (p) => p.locator(".videowall-tile[data-ready=true]").count();
 const allReady = (p, n = 4) => until(async () => (await ready(p)) === n, `${n} ready`, 40000);
 const waitOther = (p, id, ms) => until(async () => (await status(p)) === "playing" && (await sceneAt(p, 0)) !== id, "a cut", ms);
 const summary = (p) => p.locator("#videowall-summary").innerText();
 const waitSummary = (p, re) => until(async () => re.test(await summary(p)), "summary " + re);
-const audible = (p) => p.$$eval("#videowall-stage video", (vs) => vs.filter((v) => !v.muted && !v.paused).length);
+const audible = (p) => p.$$eval("#videowall-stage .videowall-main", (vs) => vs.filter((v) => !v.muted && !v.paused).length);
 async function start(p, n) {
   await p.click("#videowall-start:not([disabled])");
   await waitStatus(p, "playing", 40000);
@@ -94,8 +94,19 @@ const failStreams = (p, scenes) =>
       : r.continue(),
   );
 
+// Keeps videos from loading until the returned function is called.
+async function holdStreams(p) {
+  let release;
+  const gate = new Promise((r) => (release = r));
+  await p.route(/\/scene\/\d+\/stream/, async (r) => {
+    await gate;
+    await r.continue().catch(() => {});
+  });
+  return release;
+}
+
 // ---- tests
-const SLOW = { tags: [], size: 4, pace: 60, sound: true }; // Nothing happens by itself
+const SLOW = { tags: [], layout: "right", size: 4, pace: 60, sound: true }; // Nothing happens by itself
 const T = {
   async "first visit: choose, then watch"() {
     const p = await open("/");
@@ -122,10 +133,105 @@ const T = {
     await waitSummary(p, /^6 scenes/); // Remembers the choices
     assert.match(await p.locator(".react-select__multi-value").innerText(), /Parent/);
     await start(p, 2);
-    assert.equal(await p.locator("#videowall-stage video").count(), 2);
+    assert.equal(await p.locator("#videowall-stage .videowall-main").count(), 2);
     assert.equal(await audible(p), 0);
     await p.mouse.move(300, 300);
     await p.screenshot({ path: "/rig/shots/two.png" });
+    return p;
+  },
+
+  async "plays previews until the videos have loaded"() {
+    const p = await open(PAGE, { options: SLOW });
+    const release = await holdStreams(p);
+    await p.click("#videowall-start:not([disabled])");
+    const previews = () =>
+      p.$$eval(".videowall-preview", (vs) =>
+        vs.map((v) => ({
+          scene: (v.src.match(/scene\/(\d+)/) || [])[1],
+          poster: !!v.poster,
+          on: v.currentTime > 0.3 && !v.paused,
+          paused: v.paused,
+          muted: v.muted,
+        })),
+      );
+    // Stash has previews for scenes 1 to 4. The others only have a cover.
+    const generated = [1, 2, 3, 4].map((k) => ID[k]);
+    await until(async () => {
+      const list = await previews();
+      return list.every((v) => v.poster && v.muted) && list.every((v) => v.on === generated.includes(v.scene));
+    }, "previews playing");
+    assert.equal(await status(p), "loading");
+    assert.match(await p.locator(".videowall-scene").innerText(), /^Scene/);
+    await sleep(800);
+    await p.screenshot({ path: "/rig/shots/previews.png" });
+    await p.keyboard.press("Space");
+    assert.ok((await previews()).every((v) => v.paused));
+    await p.keyboard.press("Space");
+    await until(async () => (await previews()).some((v) => v.on), "previews go on");
+    release();
+    await allReady(p);
+    await until(async () => (await previews()).every((v) => !v.scene && !v.poster), "previews gone");
+    return p;
+  },
+
+  async "a picture picked while it loads gets its turn when it's ready"() {
+    const p = await open(PAGE, { options: SLOW });
+    await start(p);
+    const release = await holdStreams(p);
+    await p.keyboard.press("1"); // What was big now loads a new scene in place 1.
+    const big = await sceneAt(p, 0);
+    const picked = await until(() => sceneAt(p, 1), "loading");
+    await p.click(".videowall-place-1");
+    assert.equal(await sceneAt(p, 0), big);
+    release();
+    await until(async () => (await sceneAt(p, 0)) === picked, "picked one is big");
+    assert.equal(await status(p), "playing");
+    return p;
+  },
+
+  async "the small pictures can go in four places"() {
+    const p = await open(PAGE, { options: SLOW });
+    await p.click("#videowall-layout-choice button:has-text('Left')");
+    await start(p);
+    const check = async (size, layout, screen) => {
+      const stage = await p.locator("#videowall-stage").boundingBox();
+      const boxes = [];
+      for (let n = 0; n < size; n++) boxes.push(await p.locator(`.videowall-place-${n}`).boundingBox());
+      const [big, ...small] = boxes;
+      const apart = (a, b) =>
+        a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1 || a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1;
+      for (const [i, s] of small.entries()) {
+        const what = `${size} ${layout} ${screen} ${i + 1}: ${JSON.stringify({ s, big })}`;
+        assert.ok(s.x >= 0 && s.x + s.width <= stage.x + stage.width + 1, what);
+        assert.ok(s.y >= stage.y && s.y + s.height <= stage.y + stage.height + 1, what);
+        assert.ok(s.width > 90 && s.height > 50 && s.width * s.height < big.width * big.height * 0.7, what);
+        for (const other of small.slice(i + 1)) assert.ok(apart(s, other), what);
+        if (layout === "right") assert.ok(s.x >= big.x + big.width, what);
+        if (layout === "left") assert.ok(s.x + s.width <= big.x, what);
+        if (layout === "below") assert.ok(s.y >= big.y + big.height, what);
+        if (layout === "inside") assert.ok(!apart(s, big), what);
+      }
+      await p.screenshot({ path: `/rig/shots/${size}-${layout}-${screen}.png` });
+    };
+    const round = async (size) => {
+      const src = await video(p, 0, "v.src");
+      for (const layout of ["left", "below", "inside", "right"]) {
+        await until(() => p.locator(`.videowall-${layout}`).count(), layout);
+        await check(size, layout, "wide");
+        await p.setViewportSize({ width: 390, height: 780 });
+        await check(size, layout === "inside" ? layout : "below", "phone");
+        await p.setViewportSize({ width: 1400, height: 800 });
+        await p.keyboard.press("l");
+      }
+      assert.equal(await video(p, 0, "v.src"), src); // Moving them doesn't interrupt anything.
+      assert.equal(await status(p), "playing");
+    };
+    await round(4);
+    await p.click("#videowall-edit");
+    await p.click("#videowall-size button:has-text('2')");
+    await start(p, 2);
+    await round(2);
+    assert.equal(await p.evaluate(() => JSON.parse(localStorage.videoWall).layout), "left");
     return p;
   },
 
@@ -137,7 +243,7 @@ const T = {
       window.stuck = 0;
       let last, time, since = Date.now();
       setInterval(() => {
-        const v = document.querySelector(".videowall-place-0 > video");
+        const v = document.querySelector(".videowall-place-0 > .videowall-main");
         if (v !== last) window.cuts.push({ at: Date.now(), src: v.src, ready: v.readyState, played: !!v.currentTime });
         if (v !== last || v.currentTime !== time) since = Date.now();
         [last, time] = [v, v.currentTime];
@@ -182,6 +288,7 @@ const T = {
       assert.equal(await audible(p), 1);
       assert.equal(await video(p, 0, "v.muted"), false);
       const before = await sceneAt(p, 0);
+      await p.mouse.move(300 + i, 300); // Shows the controls
       await p.click("#videowall-cut");
       await waitOther(p, before);
       await allReady(p);
@@ -237,7 +344,7 @@ const T = {
     await start(p);
     await p.keyboard.press("Space");
     await waitStatus(p, "paused");
-    const times = () => p.$$eval("#videowall-stage video", (vs) => vs.map((v) => v.currentTime).join());
+    const times = () => p.$$eval("#videowall-stage .videowall-main", (vs) => vs.map((v) => v.currentTime).join());
     await sleep(200);
     const before = await times();
     await sleep(700);
@@ -263,10 +370,10 @@ const T = {
     await p.keyboard.press("Space");
     await allReady(p);
     await sleep(300);
-    assert.equal(await p.$$eval("#videowall-stage video", (vs) => vs.filter((v) => !v.paused).length), 0);
+    assert.equal(await p.$$eval("#videowall-stage .videowall-main", (vs) => vs.filter((v) => !v.paused).length), 0);
     await p.keyboard.press("Space");
     await until(
-      async () => (await p.$$eval("#videowall-stage video", (vs) => vs.filter((v) => !v.paused).length)) === 4,
+      async () => (await p.$$eval("#videowall-stage .videowall-main", (vs) => vs.filter((v) => !v.paused).length)) === 4,
       "all playing",
     );
     return p;
@@ -341,7 +448,7 @@ const T = {
     await start(p);
     let seen = 0;
     for (let i = 0; i < 8; i++) {
-      const live = await p.$$eval("#videowall-stage video", (vs) => vs.filter((v) => /start=/.test(v.src)).length);
+      const live = await p.$$eval("#videowall-stage .videowall-main", (vs) => vs.filter((v) => /start=/.test(v.src)).length);
       assert.ok(live <= 1, `${live} at once`);
       seen += live;
       const before = await sceneAt(p, 0);
@@ -504,6 +611,21 @@ const T = {
           tag_ids: tags[k] || [X.parent],
         },
       });
+    const generate = await gql("mutation($i:GenerateMetadataInput!){metadataGenerate(input:$i)}", {
+      i: {
+        previews: true,
+        sceneIDs: [1, 2, 3, 4].map((k) => ID[k]),
+        previewOptions: { previewSegments: 3, previewSegmentDuration: 1, previewPreset: "ultrafast" },
+      },
+    });
+    await until(
+      async () => {
+        const j = (await gql("query($i:ID!){findJob(input:{id:$i}){status}}", { i: generate.metadataGenerate })).findJob;
+        return !j || j.status === "FINISHED";
+      },
+      "previews",
+      60000,
+    );
     await gql('mutation{configureUISetting(key:"lastNoteSeen",value:99999999)}');
 
     browser = await chromium.launch({
