@@ -46,7 +46,7 @@ The workflow doesn't run the tests, so run them first.
 
 ## Test
 
-Each plugin has its own `tests/<id>/run.sh`. For `liveChannels` and `mixtape`, see the `README.md` there. For `taggerSaveAll`:
+Each plugin has its own `tests/<id>/run.sh`. For `liveChannels`, `mixtape` and `videoWall`, see the `README.md` there. For `taggerSaveAll`:
 
 ```
 ./tests/taggerSaveAll/run.sh /path/to/stash-linux [test name filter]
