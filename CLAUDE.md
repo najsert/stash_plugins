@@ -46,6 +46,8 @@ The workflow doesn't run the tests, so run them first.
 
 ## Test
 
+Each plugin has its own `tests/<id>/run.sh`. For `liveChannels`, see `tests/liveChannels/README.md`. For `taggerSaveAll`:
+
 ```
 ./tests/taggerSaveAll/run.sh /path/to/stash-linux [test name filter]
 ```
@@ -68,6 +70,7 @@ The workflow doesn't run the tests, so run them first.
 - `PluginApi.patch.after` passes the original result as the **last** argument. `patch.before` must return the arguments.
 - Stash's markup isn't a public API. Keep selectors together in one constant, and make the plugin do nothing if they
   don't match.
+- Don't register a page under `/plugin/`: Stash's server handles that path itself, so reloading the page gives "Not Found".
 - Never find elements by their text, because Stash is translated. Reuse Stash's own strings through `intl.formatMessage`
   where they exist.
 - Judge whether a save worked from its GraphQL response, not from the page.

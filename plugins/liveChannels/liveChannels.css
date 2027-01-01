@@ -1,0 +1,240 @@
+#live-channels {
+  background: #000;
+  bottom: 0;
+  color: #fff;
+  left: 0;
+  overflow: hidden;
+  position: fixed;
+  right: 0;
+  top: 48.75px; /* Stash's navbar */
+  z-index: 5;
+}
+
+/* Stash moves the navbar to the bottom here. */
+@media (max-width: 575.98px) and (orientation: portrait) {
+  #live-channels {
+    bottom: 48.75px;
+    top: 0;
+  }
+}
+
+#live-channels:fullscreen {
+  bottom: 0;
+  top: 0;
+}
+
+#live-channels.live-channels-idle {
+  cursor: none;
+}
+
+#live-channels > video {
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
+}
+
+.live-channels-static {
+  animation: live-channels-static 0.5s steps(1) infinite;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='256' height='256' filter='url(%23n)'/%3E%3C/svg%3E");
+  inset: 0;
+  opacity: 0.35;
+  position: absolute;
+}
+
+@keyframes live-channels-static {
+  0% {
+    background-position: 0 0;
+  }
+  20% {
+    background-position: 97px 53px;
+  }
+  40% {
+    background-position: 31px 181px;
+  }
+  60% {
+    background-position: 203px 89px;
+  }
+  80% {
+    background-position: 149px 227px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-channels-static {
+    animation: none;
+  }
+}
+
+.live-channels-message {
+  background: rgba(0, 0, 0, 0.75);
+  border-radius: 6px;
+  left: 50%;
+  max-width: min(90%, 30rem);
+  padding: 1rem 1.5rem;
+  position: absolute;
+  text-align: center;
+  top: 45%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  z-index: 2;
+}
+
+.live-channels-osd {
+  inset: 0;
+  position: absolute;
+  text-shadow: 0 1px 3px #000;
+  transition: opacity 0.3s;
+}
+
+.live-channels-idle .live-channels-osd {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.live-channels-channel {
+  align-items: flex-end;
+  color: #7dff8a;
+  display: flex;
+  flex-direction: column;
+  font-family: monospace;
+  font-size: 3.5rem;
+  line-height: 1;
+  max-width: 60%;
+  position: absolute;
+  right: 1.5rem;
+  top: 1.25rem;
+}
+
+.live-channels-channel small {
+  font-size: 1.25rem;
+  margin-top: 0.25rem;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.live-channels-bottom {
+  align-items: flex-end;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.85));
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: space-between;
+  left: 0;
+  padding: 4rem 1.5rem 1rem;
+  position: absolute;
+  right: 0;
+}
+
+.live-channels-banner {
+  flex: 1 1 18rem;
+  max-width: 45rem;
+  min-width: 0;
+}
+
+.live-channels-banner a.live-channels-title {
+  color: #fff;
+  display: block;
+  font-size: 1.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-channels-times {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+  margin: 0.25rem 0;
+}
+
+.live-channels-progress {
+  background: rgba(255, 255, 255, 0.3);
+  border-radius: 2px;
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+}
+
+.live-channels-progress > div {
+  background: #7dff8a;
+  height: 100%;
+}
+
+.live-channels-next {
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-channels-controls {
+  align-items: center;
+  display: flex;
+  margin-left: auto;
+}
+
+.live-channels-controls .btn.minimal {
+  color: #fff;
+  font-size: 1.25rem;
+}
+
+.live-channels-controls input[type="range"] {
+  margin: 0 0.5rem;
+  width: 6rem;
+}
+
+#live-channels-sound {
+  left: 1.5rem;
+  position: absolute;
+  top: 1.5rem;
+  z-index: 2;
+}
+
+.live-channels-list {
+  list-style: none;
+  padding: 0;
+}
+
+.live-channels-list li {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.live-channels-list .form-control {
+  flex: 1 1 10rem;
+  min-width: 0;
+  width: auto;
+}
+
+.live-channels-number {
+  min-width: 1.5rem;
+  text-align: right;
+}
+
+.live-channels-source {
+  flex: 1 1 8rem;
+  min-width: 0;
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-channels-add {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.live-channels-add > select.form-control {
+  flex: 0 0 auto;
+  padding-right: 2rem;
+  width: auto;
+}
+
+.live-channels-picker {
+  flex: 1;
+  min-width: 0;
+}

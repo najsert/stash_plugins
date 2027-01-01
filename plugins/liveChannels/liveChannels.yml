@@ -1,0 +1,10 @@
+name: Live Channels
+description: Plays your library like old-school TV, with channels you zap between.
+version: 0.1.0
+url: https://github.com/najsert/stash_plugins
+ui:
+  javascript:
+    - core.js
+    - liveChannels.js
+  css:
+    - liveChannels.css
