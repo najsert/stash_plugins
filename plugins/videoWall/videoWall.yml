@@ -1,10 +1,11 @@
 name: Video Wall
 description: Plays two or four scenes at once. Every few seconds another one takes over the big picture.
-version: 0.2.0
+version: 0.3.0
 url: https://github.com/najsert/stash_plugins
 ui:
   javascript:
     - core.js
+    - second.js
     - videoWall.js
   css:
     - videoWall.css

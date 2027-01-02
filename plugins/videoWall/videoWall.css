@@ -27,6 +27,12 @@
   cursor: none;
 }
 
+/* The small ones are in a second window, which draws them from here. They have to stay on the page for that. */
+.videowall-split .videowall-tile:not(.videowall-place-0) {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* ---- Where the small ones go: place 1 to 3, or only 1 when there are two videos. */
 .videowall-right,
 .videowall-left {
@@ -254,6 +260,19 @@
 #videowall-sound {
   pointer-events: auto;
   top: 4.5rem;
+}
+
+#videowall-blocked {
+  background: rgba(0, 0, 0, 0.8);
+  border-radius: 4px;
+  left: 50%;
+  max-width: 90%;
+  padding: 0.75rem 1rem;
+  position: absolute;
+  text-align: center;
+  top: 40%;
+  transform: translateX(-50%);
+  width: max-content;
 }
 
 .videowall-bottom {

@@ -54,6 +54,28 @@
     return sorted[Math.floor(random() * choices)].index;
   }
 
+  // Places a number of 16:9 pictures as large as they fit in the given area, in rows from the top and centred.
+  function arrange(count, width, height) {
+    let best = { size: 0 };
+    for (let columns = 1; columns <= count; columns++) {
+      const rows = Math.ceil(count / columns);
+      const size = Math.min(width / columns, ((height / rows) * 16) / 9);
+      if (size > best.size) best = { size, columns, rows };
+    }
+    const { size, columns, rows } = best;
+    const tall = (size * 9) / 16;
+    return Array.from({ length: count }, (_, i) => {
+      const row = Math.floor(i / columns);
+      const inRow = Math.min(columns, count - row * columns);
+      return {
+        x: (width - inRow * size) / 2 + (i % columns) * size,
+        y: (height - rows * tall) / 2 + row * tall,
+        width: size,
+        height: tall,
+      };
+    });
+  }
+
   // The order to try a scene's streams in. live: Stash transcodes it while it plays, which is heavy on the server.
   // Most live transcodes can't be seeked, so they start at an offset instead.
   function pickStreams(streams, safari) {
@@ -72,5 +94,5 @@
     return [direct && { url: direct.url, seekable: true, live: false }, ...rest].filter(Boolean);
   }
 
-  window.VideoWallCore = { createPicker, startAt, pickTurn, pickStreams };
+  window.VideoWallCore = { createPicker, startAt, pickTurn, arrange, pickStreams };
 })();

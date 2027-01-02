@@ -51,8 +51,8 @@ const ID = {}; // clip number -> scene ID
 const X = {}; // IDs of the other objects
 
 let browser;
-async function open(path = PAGE, { init, options } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 1400, height: 800 } });
+async function open(path = PAGE, { init, options, viewport = { width: 1400, height: 800 } } = {}) {
+  const ctx = await browser.newContext({ viewport });
   const p = await ctx.newPage();
   p.errs = [];
   p.on("pageerror", (e) => p.errs.push(e.message));
@@ -103,6 +103,31 @@ async function holdStreams(p) {
     await r.continue().catch(() => {});
   });
   return release;
+}
+
+// Whether each small picture in the second window shows something, and a fingerprint of the whole.
+const painted = (win, count) =>
+  win.evaluate((n) => {
+    const canvas = document.querySelector("canvas");
+    const context = canvas.getContext("2d");
+    const [w, h] = [canvas.width, canvas.height];
+    const spots = n === 1 ? [[0.5, 0.5]] : [[0.25, 0.3], [0.75, 0.3], [0.5, 0.75]];
+    const sum = ([x, y]) => {
+      const { data } = context.getImageData(w * x - w / 20, h * y - h / 20, w / 10, h / 10);
+      return data.reduce((a, v, i) => a + (i % 4 === 3 ? 0 : v), 0);
+    };
+    const sums = spots.map(sum);
+    return { all: sums.every(Boolean), key: sums.join() };
+  }, count);
+async function grantScreens(p) {
+  const page = await p.context().newCDPSession(p);
+  const { targetInfo } = await page.send("Target.getTargetInfo");
+  const all = await browser.newBrowserCDPSession();
+  await all.send("Browser.grantPermissions", {
+    permissions: ["windowManagement"],
+    origin: URL0,
+    browserContextId: targetInfo.browserContextId,
+  });
 }
 
 // ---- tests
@@ -232,6 +257,104 @@ const T = {
     await start(p, 2);
     await round(2);
     assert.equal(await p.evaluate(() => JSON.parse(localStorage.videoWall).layout), "left");
+    return p;
+  },
+
+  async "two monitors: one click fills one and puts the small pictures on the other"() {
+    const p = await open(PAGE, { options: SLOW, viewport: null });
+    await grantScreens(p);
+    await p.click("#videowall-screen-choice button:has-text('Two monitors')");
+    const opened = p.context().waitForEvent("page");
+    await start(p);
+    const win = await opened;
+    const where = () => win.evaluate(() => [screenX, screenY, outerWidth]);
+    await until(async () => (await where())[0] === 1920 && (await where())[2] === 1920, "on the other monitor");
+    await until(() => p.evaluate(() => document.fullscreenElement?.id === "videowall-stage"), "full screen");
+    await until(async () => (await painted(win, 3)).all, "pictures");
+    await win.click("#videowall-fill");
+    await until(() => win.evaluate(() => !!document.fullscreenElement), "second one full screen");
+    assert.ok(await p.evaluate(() => !!document.fullscreenElement), "the first stays full screen");
+    await sleep(300);
+    assert.equal(await win.locator("#videowall-fill").isVisible(), false);
+    await win.mouse.move(500, 500);
+    await sleep(200);
+    await win.screenshot({ path: "/rig/shots/second.png" });
+    await p.screenshot({ path: "/rig/shots/first.png" });
+    await win.keyboard.press("w").catch(() => {}); // The window can be gone before the key is released.
+    await until(() => win.isClosed(), "closed");
+    await p.waitForSelector(".videowall-right");
+    return p;
+  },
+
+  async "two monitors: when the browser can't tell where they are"() {
+    const p = await open(PAGE, { options: SLOW, init: () => delete window.getScreenDetails });
+    await start(p);
+    const opened = p.context().waitForEvent("page");
+    await p.keyboard.press("w");
+    const win = await opened;
+    win.on("pageerror", (e) => p.errs.push(e.message));
+    await p.waitForSelector(".videowall-split");
+    const box = await p.locator(".videowall-place-0").boundingBox();
+    assert.equal(box.width, 1400); // The big one has the page for itself.
+    assert.match(await win.locator("#videowall-fill").innerText(), /^Drag/);
+    await until(async () => (await painted(win, 3)).all, "pictures");
+    const { key } = await painted(win, 3);
+    await until(async () => (await painted(win, 3)).key !== key, "moving pictures");
+    await win.screenshot({ path: "/rig/shots/second-drag.png" });
+    // Picking with a click and a key, from there
+    const size = await win.evaluate(() => [innerWidth, innerHeight]);
+    const second = await sceneAt(p, 2);
+    await win.mouse.click(size[0] * 0.75, size[1] * 0.3);
+    await until(async () => (await sceneAt(p, 0)) === second, "clicked one is big");
+    assert.equal(await audible(p), 1);
+    const first = await sceneAt(p, 1);
+    await win.keyboard.press("1");
+    await until(async () => (await sceneAt(p, 0)) === first, "key");
+    await win.keyboard.press("Space");
+    await waitStatus(p, "paused");
+    await win.keyboard.press("Space");
+    await waitStatus(p, "playing");
+    // While loading, it shows previews and covers.
+    await allReady(p);
+    const release = await holdStreams(p);
+    await p.keyboard.press("3");
+    await p.keyboard.press("2");
+    await until(async () => (await ready(p)) === 2, "loading");
+    await until(async () => (await painted(win, 3)).all, "previews");
+    release();
+    // Closing the window puts them back.
+    await win.close();
+    await p.waitForSelector(".videowall-right");
+    const again = p.context().waitForEvent("page");
+    await p.keyboard.press("w");
+    const other = await again;
+    await p.waitForSelector(".videowall-split");
+    await p.click("#videowall-edit");
+    await until(() => other.isClosed(), "closed with the wall");
+    return p;
+  },
+
+  async "two monitors: says when the window is blocked, and two videos"() {
+    const p = await open(PAGE, {
+      options: { ...SLOW, size: 2 },
+      init: () => {
+        delete window.getScreenDetails;
+        const real = window.open;
+        window.open = (...args) => (window.allow ? real(...args) : null);
+      },
+    });
+    await start(p, 2);
+    await p.keyboard.press("w");
+    await p.waitForSelector("#videowall-blocked");
+    assert.equal(await p.locator(".videowall-split").count(), 0);
+    await p.evaluate(() => (window.allow = true));
+    const opened = p.context().waitForEvent("page");
+    await p.keyboard.press("w");
+    const win = await opened;
+    await until(async () => (await painted(win, 1)).all, "picture");
+    assert.equal(await p.locator("#videowall-blocked").count(), 0);
+    await p.reload();
+    await until(() => win.isClosed(), "closed with the page");
     return p;
   },
 
@@ -497,8 +620,11 @@ const T = {
   },
 
   async "full screen"() {
-    const p = await open(PAGE, { options: SLOW });
-    await start(p);
+    const p = await open(PAGE, { options: { ...SLOW, screen: "full" } });
+    await start(p); // From the start
+    await until(() => p.evaluate(() => !!document.fullscreenElement), "full screen at once");
+    await p.keyboard.press("f");
+    await until(() => p.evaluate(() => !document.fullscreenElement), "left with the key");
     await p.keyboard.press("f");
     await until(() => p.evaluate(() => document.fullscreenElement?.id === "videowall-stage"), "full screen");
     await p.click("#videowall-edit");
@@ -630,7 +756,7 @@ const T = {
 
     browser = await chromium.launch({
       executablePath: process.env.CHROMIUM,
-      args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"],
+      args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required", "--screen-info={1920x1080}{1920x1080}"],
     });
     const [only, shard, shards] = [process.argv[2], +process.argv[3] || 0, +process.argv[4] || 1];
     const selected = Object.entries(T).filter(([n]) => !only || n.includes(only));
