@@ -155,6 +155,26 @@ const T = {
     return p;
   },
 
+  async "random starts after the marker"() {
+    const p = await open(PAGE, { options: { tags: [X.parent], minutes: 5, clip: 10 } });
+    await waitSummary(p, /, 0:40 in total/);
+    assert.equal(await p.inputValue("#mixtape-start-max"), "0");
+    await p.selectOption("#mixtape-start-min", "20");
+    assert.equal(await p.inputValue("#mixtape-start-max"), "20"); // Moves along
+    await p.selectOption("#mixtape-start-max", "30");
+    await waitSummary(p, /, 0:40 in total/);
+    await p.screenshot({ path: "/rig/shots/starts.png" });
+    await p.reload();
+    await waitSummary(p, /, 0:40 in total/);
+    assert.equal(await p.inputValue("#mixtape-start-min"), "20");
+    await start(p);
+    const at = { p1: 20, p2: 100, p3: 200, p4: 50 };
+    const name = await marker(p);
+    const late = (await front(p, "v.currentTime")) - at[name];
+    assert.ok(late >= 20 && late < 33, `${name} started ${late} s late`);
+    return p;
+  },
+
   async "plays the whole mix without stopping, then ends"() {
     const p = await open(PAGE, { options: { tags: [X.short], minutes: 5, clip: 10 } });
     await start(p);

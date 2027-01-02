@@ -99,6 +99,38 @@ test("random lengths stay in the range, start at the marker and never pass its e
   assert.ok(mix.slice(0, -1).every((c) => (short.has(c.id) ? c.end <= 22 : c.end >= 30)));
 });
 
+test("random starts stay in the range, and move back to keep the length", () => {
+  const ends = [null, 400, 50, 20]; // Long, long, too short for the latest start, too short for the length
+  const markers = Array.from({ length: 400 }, (_, i) => marker("s" + i, 10, ends[i % 4]));
+  const kind = new Map(markers.map((m, i) => [m.id, i % 4]));
+  const mix = makeMix(buildClips([markers], 30 + 60), 1e6, {
+    minLength: 30,
+    maxLength: 30,
+    minStart: 5,
+    maxStart: 60,
+    random: seeded(5),
+  });
+  assert.equal(mix.length, 400);
+  const starts = [[], [], [], []];
+  for (const c of mix) {
+    starts[kind.get(c.id)].push(c.start - 10);
+    assert.ok(Math.abs(c.end - c.start - (kind.get(c.id) === 3 ? 10 : 30)) < 1e-6);
+  }
+  for (const long of [starts[0], starts[1]]) {
+    assert.ok(Math.min(...long) >= 5 && Math.min(...long) < 10);
+    assert.ok(Math.max(...long) <= 60 && Math.max(...long) > 55);
+  }
+  assert.ok(starts[2].every((s) => s >= 5 && s <= 10));
+  assert.ok(starts[3].every((s) => s === 0));
+});
+
+test("random starts don't make clips overlap", () => {
+  const markers = Array.from({ length: 50 }, (_, i) => marker("a", i * 17, i % 2 ? null : i * 17 + 100, 2000));
+  const mix = makeMix(buildClips([markers], 90), 1e6, { minLength: 10, maxLength: 30, maxStart: 60, random: seeded(9) });
+  mix.sort((a, b) => a.start - b.start);
+  assert.ok(mix.every((c, i) => !i || c.start >= mix[i - 1].end));
+});
+
 test("the same shortest and longest give a fixed length", () => {
   const clips = buildClips([[marker("a", 10), marker("b", 10)]], 30);
   assert.equal(length(makeMix(clips, 600, { minLength: 30, maxLength: 30 })), 60);

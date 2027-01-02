@@ -7,6 +7,7 @@
   // pools: for each chosen tag, the markers it matches: [{ id, seconds, end_seconds, scene: { id, files } }].
   // Returns clips that never overlap, so that a mix doesn't show the same moment twice. Each has:
   //   id: the marker's, sceneId, start and end: seconds into the scene, tags: the indexes of the pools it's in
+  // A clip here is the longest stretch that can be used. makeMix() picks a part of it.
   function buildClips(pools, maxLength) {
     const byId = new Map();
     pools.forEach((markers, tag) => {
@@ -67,12 +68,20 @@
   // tags, and between scenes, and avoids two clips in a row from one scene.
   // recent: IDs to use only when the rest have run out.
   // minLength, maxLength: each clip gets a random length between these, but never runs past its own end.
+  // minStart, maxStart: it starts a random time between these after the marker, or earlier to fit its length.
   function makeMix(
     clips,
     target,
-    { recent = new Set(), minLength = Infinity, maxLength = Infinity, random = Math.random } = {},
+    {
+      recent = new Set(),
+      minLength = Infinity,
+      maxLength = Infinity,
+      minStart = 0,
+      maxStart = 0,
+      random = Math.random,
+    } = {},
   ) {
-    const varied = minLength < maxLength;
+    const between = (min, max) => (min < max ? min + random() * (max - min) : max);
     const left = new Set(clips.map((clip) => ({ clip, rank: random() })));
     const tagTime = new Map(); // Tag -> seconds in the mix so far
     const waiting = new Map(); // Tag -> clips left
@@ -111,11 +120,12 @@
       left.delete(best);
       for (const t of best.clip.tags) waiting.set(t, waiting.get(t) - 1);
       const { clip } = best;
-      const longest = varied ? minLength + random() * (maxLength - minLength) : maxLength;
-      const end = Math.min(clip.end, clip.start + longest, clip.start + target - total);
-      mix.push({ ...clip, end, from: total }); // from: when it starts in the mix
-      total += end - clip.start;
-      for (const t of clip.tags) tagTime.set(t, tagTime.get(t) + end - clip.start);
+      const seconds = Math.min(clip.end - clip.start, between(minLength, maxLength), target - total);
+      const room = clip.end - clip.start - seconds;
+      const start = clip.start + between(Math.min(minStart, room), Math.min(maxStart, room));
+      mix.push({ ...clip, start, end: start + seconds, from: total }); // from: when it starts in the mix
+      total += seconds;
+      for (const t of clip.tags) tagTime.set(t, tagTime.get(t) + seconds);
       sceneUses.set(clip.sceneId, (sceneUses.get(clip.sceneId) || 0) + 1);
       lastScene = clip.sceneId;
     }

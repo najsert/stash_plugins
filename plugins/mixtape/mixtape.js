@@ -15,6 +15,7 @@
 
   const LENGTHS = [5, 10, 20, 30, 60, 90]; // Minutes
   const CLIP_LENGTHS = [5, 10, 20, 30, 60, 120, 300]; // Seconds
+  const STARTS = [0, 5, 10, 20, 30, 60, 120, 300, 600]; // Seconds after the marker
   const DEFAULTS = { tags: [], minutes: 20, clip: 30 }; // clip: the longest
 
   const STREAM_TIMEOUT = 30000;
@@ -694,7 +695,7 @@
     const intl = Intl.useIntl();
     const loading = Api.hooks.useLoadComponents([Api.loadableComponents.Tags]);
     const change = (values) => setOptions((o) => ({ ...o, ...values }));
-    const clipSelect = (id, label, value, onPick) =>
+    const secondsSelect = (id, label, choices, value, onPick) =>
       h(
         Form.Control,
         {
@@ -705,7 +706,7 @@
           value,
           onChange: (e) => onPick(Number(e.target.value)),
         },
-        CLIP_LENGTHS.map((s) => h("option", { key: s, value: s }, clipLabel(s))),
+        choices.map((s) => h("option", { key: s, value: s }, clipLabel(s))),
       );
     return h(
       "div",
@@ -757,12 +758,12 @@
         h(Form.Label, null, "Clip length"),
         h(
           "div",
-          { className: "mixtape-clip-range" },
-          clipSelect("mixtape-clip-min", "Shortest clip", options.clipMin, (clipMin) =>
+          { className: "mixtape-range" },
+          secondsSelect("mixtape-clip-min", "Shortest clip", CLIP_LENGTHS, options.clipMin, (clipMin) =>
             change({ clipMin, clip: Math.max(clipMin, options.clip) }),
           ),
           h("span", null, "to"),
-          clipSelect("mixtape-clip", "Longest clip", options.clip, (clip) =>
+          secondsSelect("mixtape-clip", "Longest clip", CLIP_LENGTHS, options.clip, (clip) =>
             change({ clip, clipMin: Math.min(clip, options.clipMin) }),
           ),
         ),
@@ -772,6 +773,29 @@
           options.clipMin < options.clip
             ? "Each clip gets a random length in between, or stops where its marker ends."
             : "Every clip gets this length, or stops where its marker ends. Choose two lengths to vary it.",
+        ),
+      ),
+      h(
+        Form.Group,
+        null,
+        h(Form.Label, null, "Start after the marker"),
+        h(
+          "div",
+          { className: "mixtape-range" },
+          secondsSelect("mixtape-start-min", "Earliest start", STARTS, options.startMin, (startMin) =>
+            change({ startMin, startMax: Math.max(startMin, options.startMax) }),
+          ),
+          h("span", null, "to"),
+          secondsSelect("mixtape-start-max", "Latest start", STARTS, options.startMax, (startMax) =>
+            change({ startMax, startMin: Math.min(startMax, options.startMin) }),
+          ),
+        ),
+        h(
+          Form.Text,
+          { className: "text-muted" },
+          options.startMax === 0
+            ? "Every clip starts right at its marker. Choose a later time to vary it."
+            : "Each clip starts at a random moment in between, or earlier if its marker is too short.",
         ),
       ),
       error
@@ -798,12 +822,15 @@
   function readOptions() {
     const { minutes, ...stored } = readStore();
     const clip = CLIP_LENGTHS.includes(stored.clip) ? stored.clip : DEFAULTS.clip;
+    const startMax = STARTS.includes(stored.startMax) ? stored.startMax : 0;
     return {
       tags: null, // Until their names are loaded
       minutes: LENGTHS.includes(minutes) ? minutes : DEFAULTS.minutes,
       clip,
       // Equal to the longest unless chosen: every clip then gets the same length.
       clipMin: CLIP_LENGTHS.includes(stored.clipMin) && stored.clipMin < clip ? stored.clipMin : clip,
+      startMin: STARTS.includes(stored.startMin) && stored.startMin < startMax ? stored.startMin : startMax,
+      startMax,
     };
   }
 
@@ -858,7 +885,10 @@
       writeStore({ ...rest, tags: tags.map((t) => t.id) });
     }, [options]);
 
-    const clips = useMemo(() => (pools ? Core.buildClips(pools, options.clip) : []), [pools, options.clip]);
+    const clips = useMemo(
+      () => (pools ? Core.buildClips(pools, options.clip + options.startMax) : []),
+      [pools, options.clip, options.startMax],
+    );
     const markers = useMemo(() => new Map((pools || []).flat().map((m) => [m.id, m])), [pools]);
 
     function play(mix) {
@@ -869,6 +899,8 @@
         recent: recent.current,
         minLength: options.clipMin,
         maxLength: options.clip,
+        minStart: options.startMin,
+        maxStart: options.startMax,
       });
       recent.current = new Set(mix.map((c) => c.id));
       play(mix);
