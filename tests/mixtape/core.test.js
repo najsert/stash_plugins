@@ -6,7 +6,7 @@ const path = require("path");
 
 global.window = {};
 eval(fs.readFileSync(path.join(__dirname, "../../plugins/mixtape/core.js"), "utf8"));
-const { buildClips, makeMix, length, pickStreams } = window.MixtapeCore;
+const { buildClips, makeMix, length, expectedLength, pickStreams } = window.MixtapeCore;
 
 let nextId = 1;
 const marker = (scene, seconds, end_seconds = null, duration = 1000) => ({
@@ -52,7 +52,7 @@ test("a marker found through two tags is one clip that counts for both", () => {
 test("the mix is exactly as long as asked when there's enough", () => {
   const markers = Array.from({ length: 200 }, (_, i) => marker("s" + (i % 20), i * 40, null, 9000));
   for (let seed = 1; seed < 20; seed++) {
-    const mix = makeMix(buildClips([markers], 30), 610, new Set(), seeded(seed));
+    const mix = makeMix(buildClips([markers], 30), 610, { random: seeded(seed) });
     assert.ok(Math.abs(length(mix) - 610) < 3, String(length(mix)));
     let from = 0;
     for (const [i, c] of mix.entries()) {
@@ -82,8 +82,68 @@ test("a new mix uses other clips while there are any", () => {
   const clips = buildClips([Array.from({ length: 40 }, (_, i) => marker("s" + i, 10))], 30);
   const first = makeMix(clips, 600);
   const seen = new Set(first.map((c) => c.id));
-  assert.ok(makeMix(clips, 600, seen).every((c) => !seen.has(c.id)));
-  assert.equal(makeMix(clips, 1200, seen).length, 40);
+  assert.ok(makeMix(clips, 600, { recent: seen }).every((c) => !seen.has(c.id)));
+  assert.equal(makeMix(clips, 1200, { recent: seen }).length, 40);
+});
+
+test("random lengths stay in the range, start at the marker and never pass its end", () => {
+  const markers = Array.from({ length: 400 }, (_, i) => marker("s" + i, 10, i % 4 ? null : 22));
+  const clips = buildClips([markers], 60);
+  const mix = makeMix(clips, 3600, { minLength: 20, maxLength: 60, random: seeded(7) });
+  assert.ok(Math.abs(length(mix) - 3600) < 3);
+  const lengths = mix.slice(0, -1).map((c) => c.end - c.start); // The last one is cut to fit
+  assert.ok(mix.every((c) => c.start === 10));
+  assert.ok(lengths.every((l) => l >= 12 && l <= 60));
+  assert.ok(Math.min(...lengths.filter((l) => l > 12)) < 25 && Math.max(...lengths) > 55);
+  const short = new Set(markers.filter((m) => m.end_seconds).map((m) => m.id));
+  assert.ok(mix.slice(0, -1).every((c) => (short.has(c.id) ? c.end <= 22 : c.end >= 30)));
+});
+
+test("random starts stay in the range, and move back to keep the length", () => {
+  const ends = [null, 400, 50, 20]; // Long, long, too short for the latest start, too short for the length
+  const markers = Array.from({ length: 400 }, (_, i) => marker("s" + i, 10, ends[i % 4]));
+  const kind = new Map(markers.map((m, i) => [m.id, i % 4]));
+  const mix = makeMix(buildClips([markers], 30 + 60), 1e6, {
+    minLength: 30,
+    maxLength: 30,
+    minStart: 5,
+    maxStart: 60,
+    random: seeded(5),
+  });
+  assert.equal(mix.length, 400);
+  const starts = [[], [], [], []];
+  for (const c of mix) {
+    starts[kind.get(c.id)].push(c.start - 10);
+    assert.ok(Math.abs(c.end - c.start - (kind.get(c.id) === 3 ? 10 : 30)) < 1e-6);
+  }
+  for (const long of [starts[0], starts[1]]) {
+    assert.ok(Math.min(...long) >= 5 && Math.min(...long) < 10);
+    assert.ok(Math.max(...long) <= 60 && Math.max(...long) > 55);
+  }
+  assert.ok(starts[2].every((s) => s >= 5 && s <= 10));
+  assert.ok(starts[3].every((s) => s === 0));
+});
+
+test("random starts don't make clips overlap", () => {
+  const markers = Array.from({ length: 50 }, (_, i) => marker("a", i * 17, i % 2 ? null : i * 17 + 100, 2000));
+  const mix = makeMix(buildClips([markers], 90), 1e6, { minLength: 10, maxLength: 30, maxStart: 60, random: seeded(9) });
+  mix.sort((a, b) => a.start - b.start);
+  assert.ok(mix.every((c, i) => !i || c.start >= mix[i - 1].end));
+});
+
+test("the same shortest and longest give a fixed length", () => {
+  const clips = buildClips([[marker("a", 10), marker("b", 10)]], 30);
+  assert.equal(length(makeMix(clips, 600, { minLength: 30, maxLength: 30 })), 60);
+  assert.equal(expectedLength(clips, 30, 30), 60);
+});
+
+test("the expected length matches what mixes come to", () => {
+  const markers = [5, 15, 25, 50, 90].map((s, i) => marker("s" + i, 10, 10 + s));
+  const clips = buildClips([markers], 60);
+  const options = { minLength: 10, maxLength: 60, random: seeded(3) };
+  let sum = 0;
+  for (let i = 0; i < 5000; i++) sum += length(makeMix(clips, 3600, options));
+  assert.ok(Math.abs(sum / 5000 - expectedLength(clips, 10, 60)) < 1);
 });
 
 test("a large library is quick", () => {

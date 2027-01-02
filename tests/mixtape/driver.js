@@ -136,6 +136,45 @@ const T = {
     return p;
   },
 
+  async "random clip lengths"() {
+    const p = await open(PAGE, { options: { tags: [X.parent], minutes: 5, clip: 20 } });
+    await waitSummary(p, /, 1:20 in total/); // Choices saved before there was a shortest clip
+    assert.equal(await p.inputValue("#mixtape-clip-min"), "20");
+    await p.selectOption("#mixtape-clip-min", "30"); // Longer than the longest
+    assert.equal(await p.inputValue("#mixtape-clip"), "30");
+    await p.selectOption("#mixtape-clip-min", "10");
+    await waitSummary(p, /about 1:20 in total/);
+    await p.screenshot({ path: "/rig/shots/range.png" });
+    await p.reload();
+    await waitSummary(p, /about 1:20 in total/);
+    await start(p);
+    const parts = await p.$$eval(".mixtape-bar > div", (ds) => ds.map((d) => Number(d.style.flexGrow)));
+    assert.equal(parts.length, 4);
+    assert.ok(parts.every((s) => s >= 10 && s <= 30), parts.join());
+    assert.ok(new Set(parts).size > 1, parts.join());
+    return p;
+  },
+
+  async "random starts after the marker"() {
+    const p = await open(PAGE, { options: { tags: [X.parent], minutes: 5, clip: 10 } });
+    await waitSummary(p, /, 0:40 in total/);
+    assert.equal(await p.inputValue("#mixtape-start-max"), "0");
+    await p.selectOption("#mixtape-start-min", "20");
+    assert.equal(await p.inputValue("#mixtape-start-max"), "20"); // Moves along
+    await p.selectOption("#mixtape-start-max", "30");
+    await waitSummary(p, /, 0:40 in total/);
+    await p.screenshot({ path: "/rig/shots/starts.png" });
+    await p.reload();
+    await waitSummary(p, /, 0:40 in total/);
+    assert.equal(await p.inputValue("#mixtape-start-min"), "20");
+    await start(p);
+    const at = { p1: 20, p2: 100, p3: 200, p4: 50 };
+    const name = await marker(p);
+    const late = (await front(p, "v.currentTime")) - at[name];
+    assert.ok(late >= 20 && late < 33, `${name} started ${late} s late`);
+    return p;
+  },
+
   async "plays the whole mix without stopping, then ends"() {
     const p = await open(PAGE, { options: { tags: [X.short], minutes: 5, clip: 10 } });
     await start(p);

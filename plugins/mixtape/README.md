@@ -7,7 +7,10 @@ Open it with **Mixtape** in Stash's menu, or go to `/mixtape`.
 - **Tags:** uses markers that have any of these tags, or one of their sub-tags. Each tag gets an equal share of the mix, as
   far as its markers last. Leave it empty to use every marker. Tags on the scene itself don't count.
 - **Length:** 5 to 90 minutes. The page says how much your markers add up to, and if that's less than you asked for.
-- **Longest clip:** longer markers are cut to this. Markers without an end play for this long.
+- **Clip length:** the shortest and longest a clip can be. Each clip gets a random length in between. Choose the same for both
+  to give every clip that length. A clip always stops where its marker ends, so it can be shorter.
+- **Start after the marker:** how long after its marker a clip starts, from the earliest to the latest. Each clip gets a random
+  start in between. It starts earlier when the marker is too short for that, so that the clip keeps its length.
 
 | Key | |
 | --- | --- |
@@ -21,6 +24,7 @@ The same controls are at the bottom of the picture when you move the mouse or ta
 
 ## How a mix is made
 
+- Every clip starts at its marker, unless you choose a later start.
 - Clips are in random order. It uses as many different scenes as it can, and avoids two clips in a row from the same one.
 - Clips never overlap: where one marker runs into the next in the same scene, its clip ends there.
 - Clips under 3 seconds are left out.
