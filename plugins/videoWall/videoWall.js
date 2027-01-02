@@ -2,6 +2,7 @@
   "use strict";
   const Api = window.PluginApi;
   const Core = window.VideoWallCore;
+  const Second = window.VideoWallSecond;
   const { React } = Api;
   const { Apollo, Bootstrap, Intl, ReactRouterDOM, FontAwesomeSolid: Icons } = Api.libraries;
   const { Button, ButtonGroup, Form, Nav } = Bootstrap;
@@ -24,7 +25,14 @@
     ["inside", "Inside"],
   ];
   const isLayout = (name) => LAYOUTS.some(([l]) => l === name);
-  const DEFAULTS = { tags: [], size: 4, layout: "right", pace: 10, sound: true };
+  // What it fills when it starts
+  const SCREENS = [
+    ["page", "This page"],
+    ["full", "Full screen"],
+    ["two", "Two monitors"],
+  ];
+  const isScreen = (name) => SCREENS.some(([s]) => s === name);
+  const DEFAULTS = { tags: [], size: 4, layout: "right", screen: "page", pace: 10, sound: true };
 
   const STREAM_TIMEOUT = 30000;
   const STALL_CUT = 3000; // The big picture stands still for this long: cut to another.
@@ -34,6 +42,7 @@
   const MAX_PUT_OFF = 3; // Scenes to pass over, looking for one that doesn't need transcoding.
   const FADE = 400; // From preview to video, as in the CSS
   const OSD_TIME = 4000;
+  const NOTICE_TIME = 10000;
 
   const client = () => Api.utils.StashService.getClient();
   const Icon = (props) => h(Api.components.Icon, props);
@@ -459,6 +468,18 @@
         applySound();
         emit();
       },
+      // For the second window
+      small: () =>
+        places.slice(1).map((i) => {
+          const { video, preview, ready, scene } = tiles[i];
+          return {
+            video,
+            preview,
+            ready,
+            title: scene ? `${sceneTitle(scene)}${ready ? "" : " (loading)"}` : "",
+            cover: scene && scene.paths.screenshot,
+          };
+        }),
       progress: () => (held ? 0 : Math.min(1, elapsed / (pace * 1000))),
       position: () => (big().ready ? big().offset + big().video.currentTime : big().at),
       destroy() {
@@ -483,6 +504,10 @@
     const [volume, setVolume] = useState(() => readStore().volume ?? 1);
     const [muted, setMuted] = useState(!options.sound);
     const [awake, setAwake] = useState(true);
+    const [split, setSplit] = useState(false); // The small pictures are in a second window.
+    const [blocked, setBlocked] = useState(false);
+    const second = useRef(null); // Closes that window, or "opening"
+    const gone = useRef(false);
     const stage = useRef(null);
     const videos = useRef([]);
     const previews = useRef([]);
@@ -503,12 +528,17 @@
       const d = createDirector(videos.current, previews.current, scenes, { pace, volume, muted }, setState);
       director.current = d;
       wake();
+      // The click on Start still counts as permission.
+      if (options.screen === "full" && !document.fullscreenElement) toggleFullscreen();
+      if (options.screen === "two") toggleSecond();
       const timer = setInterval(() => {
         if (bar.current) bar.current.style.width = `${d.progress() * 100}%`;
       }, 100);
       return () => {
         clearInterval(timer);
         clearTimeout(sleepTimer.current);
+        gone.current = true;
+        if (typeof second.current === "function") second.current();
         d.destroy();
       };
     }, []);
@@ -545,6 +575,29 @@
       else if (stage.current.requestFullscreen) stage.current.requestFullscreen().catch(() => {});
     }
 
+    async function toggleSecond() {
+      if (second.current === "opening") return;
+      if (second.current) return second.current();
+      second.current = "opening";
+      setBlocked(false);
+      const close = await Second.open({
+        stage: stage.current,
+        getTiles: () => director.current.small(),
+        onKey: (e) => onKey.current(e),
+        onPick: (place) => act("pick", place),
+        onClose: () => {
+          second.current = null;
+          if (!gone.current) setSplit(false);
+        },
+      });
+      second.current = close;
+      if (gone.current) return close && close();
+      setSplit(!!close);
+      if (close) return;
+      setBlocked(true);
+      setTimeout(() => !gone.current && setBlocked(false), NOTICE_TIME);
+    }
+
     // Listens before Stash's own shortcuts do.
     const onKey = useRef(null);
     onKey.current = (e) => {
@@ -560,7 +613,8 @@
         ArrowDown: () => changeSound(volume - 0.05, false),
         "+": () => changePace(1),
         "-": () => changePace(-1),
-        l: nextLayout,
+        l: () => !split && nextLayout(),
+        w: toggleSecond,
         m: toggleMute,
         f: toggleFullscreen,
       };
@@ -587,7 +641,7 @@
       {
         id: "videowall-stage",
         ref: stage,
-        className: `videowall-${size} videowall-${layout}${awake || state.status !== "playing" ? "" : " videowall-idle"}`,
+        className: `videowall-${size} videowall-${split ? "inside videowall-split" : layout}${awake || state.status !== "playing" ? "" : " videowall-idle"}`,
         "data-status": state.status,
         onMouseMove: wake,
         onTouchStart: wake,
@@ -645,6 +699,12 @@
             "div",
             { className: "videowall-overlay" },
             state.held && h("div", { id: "videowall-held" }, h(Icon, { icon: Icons.faLock }), " Holding"),
+            blocked &&
+              h(
+                "div",
+                { id: "videowall-blocked", role: "status" },
+                "Your browser blocked the second window. Allow pop-ups for this page, then press W to try again.",
+              ),
             state.soundBlocked &&
               h(
                 Button,
@@ -705,7 +765,14 @@
                   "aria-label": "Volume",
                   onChange: (e) => changeSound(Number(e.target.value), false),
                 }),
-                button("Move the small pictures", Icons.faTableColumns, nextLayout, { id: "videowall-layout" }),
+                button("Move the small pictures", Icons.faTableColumns, nextLayout, {
+                  id: "videowall-layout",
+                  disabled: split,
+                }),
+                button(split ? "Back to one monitor" : "Use two monitors", Icons.faDisplay, toggleSecond, {
+                  id: "videowall-second",
+                  "aria-pressed": split,
+                }),
                 button("Change the wall", Icons.faSliders, onChange, { id: "videowall-edit" }),
                 button("Full screen", Icons.faExpand, toggleFullscreen),
               ),
@@ -789,6 +856,14 @@
         help: "Beside, below or inside the big picture. On an upright screen, right and left go below it.",
       }),
       h(Choice, {
+        id: "videowall-screen-choice",
+        label: "Show it on",
+        values: SCREENS,
+        value: options.screen,
+        onChange: (screen) => change({ screen }),
+        help: "With two monitors, one gets the big picture and the other gets the small ones, in a window of its own.",
+      }),
+      h(Choice, {
         id: "videowall-sound-choice",
         label: "Sound",
         values: [
@@ -824,11 +899,12 @@
   }
 
   function readOptions() {
-    const { size, layout, pace, sound } = readStore();
+    const { size, layout, screen, pace, sound } = readStore();
     return {
       tags: null, // Until their names are loaded
       size: SIZES.includes(size) ? size : DEFAULTS.size,
       layout: isLayout(layout) ? layout : DEFAULTS.layout,
+      screen: isScreen(screen) ? screen : DEFAULTS.screen,
       pace: PACES.includes(pace) ? pace : DEFAULTS.pace,
       sound: typeof sound === "boolean" ? sound : DEFAULTS.sound,
     };

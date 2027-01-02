@@ -6,7 +6,7 @@ const path = require("path");
 
 global.window = {};
 eval(fs.readFileSync(path.join(__dirname, "../../plugins/videoWall/core.js"), "utf8"));
-const { createPicker, startAt, pickTurn, pickStreams } = window.VideoWallCore;
+const { createPicker, startAt, pickTurn, arrange, pickStreams } = window.VideoWallCore;
 
 const scenes = (n) => Array.from({ length: n }, (_, i) => ({ id: String(i), duration: 1000 }));
 
@@ -66,6 +66,18 @@ test("the turn goes to one that has waited, not the newest", () => {
   assert.equal(pickTurn(waiting, () => 0.99), 3);
   assert.equal(pickTurn(waiting.slice(0, 1), () => 0.99), 0);
   assert.equal(pickTurn([]), -1);
+});
+
+test("the second window's pictures are as large as they fit", () => {
+  assert.deepEqual(arrange(1, 1920, 1080), [{ x: 0, y: 0, width: 1920, height: 1080 }]);
+  assert.deepEqual(arrange(3, 1920, 1080), [
+    { x: 0, y: 0, width: 960, height: 540 },
+    { x: 960, y: 0, width: 960, height: 540 },
+    { x: 480, y: 540, width: 960, height: 540 },
+  ]);
+  const upright = arrange(3, 1080, 1920); // In one column
+  assert.deepEqual(upright.map((b) => b.width), [1080, 1080, 1080]);
+  assert.ok(upright[2].y + upright[2].height <= 1920);
 });
 
 test("plays directly first, then transcodes at up to 720p", () => {
